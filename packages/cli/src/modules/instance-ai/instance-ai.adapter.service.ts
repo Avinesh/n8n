@@ -303,6 +303,7 @@ import {
 	executionFilesContext,
 	type ItemWithFiles,
 	MAX_RUN_OUTPUT_FILES,
+	binaryIdsOf,
 	countItemFiles,
 	storeItemFiles,
 	storeRunOutputFiles,
@@ -1133,6 +1134,7 @@ export class InstanceAiAdapterService {
 										// The temporary workflow of a node run uses the default binary mode.
 										combinedBinaryMode: false,
 										inputFileIds,
+										inputBinaryIds: binaryIdsOf(request.input ?? []),
 										onStored: (binary, fileId) => fileIds.set(binary.id ?? binary, fileId),
 									},
 								);
@@ -2907,6 +2909,7 @@ export class InstanceAiAdapterService {
 								nodeTypes,
 								grantedBinaryIds: binaryDataAccess,
 								inputFileIds: options?.inputFileIds,
+								inputBinaryIds: binaryIdsOf([{ binary: options?.binary }]),
 							}),
 						);
 					}
