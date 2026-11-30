@@ -50,11 +50,10 @@ describe('PackageDirectoryInventoryReader', () => {
 		credentialTypes.recognizes.mockReset().mockReturnValue(false);
 	});
 
-	it('says that the source is newer when a file from a newer n8n fails validation', async () => {
+	it('suggests an update when a file has fields that this version does not know', async () => {
 		await expect(
 			reader.read(
 				sourceOf({
-					'manifest.json': { sourceN8nVersion: '999.0.0' },
 					'credentials/pg-c1/credential.json': {
 						id: 'c1',
 						name: 'c1',
@@ -64,7 +63,7 @@ describe('PackageDirectoryInventoryReader', () => {
 				}),
 			),
 		).rejects.toThrow(
-			/failed schema validation\. The package comes from n8n 999\.0\.0, which is newer than this instance/,
+			'failed schema validation. The file has fields that this n8n version does not know.',
 		);
 	});
 

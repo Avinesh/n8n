@@ -1,4 +1,6 @@
-import { newerSourceVersionHint } from '../newer-source-version';
+import { z } from 'zod';
+
+import { newerSourceVersionHint, unknownFieldsHint } from '../newer-source-version';
 
 describe('newerSourceVersionHint', () => {
 	it('tells the user to update when the source runs a newer n8n', () => {
@@ -18,5 +20,24 @@ describe('newerSourceVersionHint', () => {
 		['not-a-version', '2.51.3'],
 	])('adds nothing for source %s on instance %s', (source, instance) => {
 		expect(newerSourceVersionHint(source, instance)).toBe('');
+	});
+});
+
+describe('unknownFieldsHint', () => {
+	const schema = z.object({ id: z.string() }).strict();
+	const errorFor = (input: unknown) => {
+		const result = schema.safeParse(input);
+		if (result.success) throw new Error('expected a validation error');
+		return result.error;
+	};
+
+	it('suggests an update for a field that this version does not know', () => {
+		expect(unknownFieldsHint(errorFor({ id: 'a', futureKey: true }))).toContain(
+			'probably comes from a newer n8n version',
+		);
+	});
+
+	it('adds nothing for other validation errors', () => {
+		expect(unknownFieldsHint(errorFor({ id: 1 }))).toBe('');
 	});
 });

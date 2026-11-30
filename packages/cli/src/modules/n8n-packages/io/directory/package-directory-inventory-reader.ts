@@ -19,9 +19,8 @@ import { ZodError } from 'zod';
 
 import { CredentialTypes } from '@/credential-types';
 
-import { newerSourceVersionHint } from '../../engine/newer-source-version';
+import { unknownFieldsHint } from '../../engine/newer-source-version';
 import { dropUnshareableCredentialData } from '../../entities/credential/credential-shareable-values';
-import { MANIFEST_FILE } from '../../spec/constants';
 import {
 	WorkflowSerializer,
 	type WorkflowPackageContent,
@@ -303,25 +302,12 @@ export class PackageDirectoryInventoryReader {
 			return schema.parse(wire);
 		} catch (cause) {
 			if (cause instanceof ZodError) {
-				const hint = newerSourceVersionHint(await this.readSourceVersion(source));
 				throw new UserError(
-					`Package ${label} file at ${file.path} failed schema validation.${hint}`,
+					`Package ${label} file at ${file.path} failed schema validation.${unknownFieldsHint(cause)}`,
 					{ cause },
 				);
 			}
 			throw cause;
-		}
-	}
-
-	/** The n8n version that wrote the package, when the manifest is there and readable. */
-	private async readSourceVersion(source: PackageFileSource): Promise<string | undefined> {
-		try {
-			const manifest = jsonParse<{ sourceN8nVersion?: unknown }>(
-				(await source.readFile(MANIFEST_FILE)).toString('utf-8'),
-			);
-			return typeof manifest.sourceN8nVersion === 'string' ? manifest.sourceN8nVersion : undefined;
-		} catch {
-			return undefined;
 		}
 	}
 }
