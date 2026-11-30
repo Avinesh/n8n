@@ -102,9 +102,10 @@ describe('workflow package export — with credentials', () => {
 			name: credential.name,
 			type: 'httpHeaderAuth',
 			description: 'Header for the reporting API',
+			omittedFields: ['name', 'value'],
 		});
-		// Secret-adjacent fields must not appear on disk under any name.
-		expect(Object.keys(parsed).sort()).toEqual(['description', 'id', 'name', 'type']);
+		// The file names the fields that stay behind, never their values.
+		expect(credentialFile!.content.toString()).not.toContain('secret');
 	});
 
 	it('omits the credential name from the workflow JSON so a rename cannot go stale', async () => {
@@ -216,10 +217,12 @@ describe('workflow package export — with credentials', () => {
 			'description',
 			'id',
 			'name',
+			'omittedFields',
 			'type',
 		]);
 		expect(parsed.dataIsComplete).toBe(false);
 		expect(parsed.data).toEqual({ value: '={{ $secrets.api.key }}' });
+		expect(parsed.omittedFields).toEqual(['name']);
 
 		// The literal field value must not appear anywhere in the archive.
 		for (const entry of entries) {

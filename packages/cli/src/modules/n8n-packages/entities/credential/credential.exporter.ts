@@ -1,21 +1,21 @@
 import type { SerializedCredentialData } from '@n8n/api-types';
 import type { CredentialsEntity, User } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { ForbiddenError } from '@n8n/errors';
+import { ForbiddenError, UnexpectedError } from '@n8n/errors';
 import { Credentials } from 'n8n-core';
-import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
-import isEqual from 'lodash/isEqual';
+import type { ICredentialDataDecryptedObject, INodeProperties } from 'n8n-workflow';
 
 import { CredentialsFinderService } from '@n8n/backend-services';
 
 import { CredentialTypes } from '@/credential-types';
 
-import {
-	findDisplayControllers,
-	isConfirmedControllerValue,
-	resolveCredentialProperties,
-} from './credential-display-controllers';
 import { selectCredentialDataForExport } from './credential-export-policy';
+import {
+	findOmittedFields,
+	isShareablePlainValue,
+	keepShareableCredentialData,
+	resolveCredentialProperties,
+} from './credential-shareable-values';
 import { CredentialSerializer } from './credential.serializer';
 import type { CredentialRequirement } from './credential.types';
 import { projectScopedDirectory, writeManifestEntry } from '../../io/manifest-entry';
@@ -124,7 +124,9 @@ export class CredentialExporter {
 				return decryptedData;
 			},
 		);
-		const data = this.withDisplayControllers(credential.type, expressionData, decryptedData);
+		const properties = resolveCredentialProperties(this.credentialTypes, credential.type);
+		const data = this.withSettings(properties, expressionData, decryptedData);
+		this.assertShareable(credential.id, properties, data);
 		return await writeManifestEntry(
 			request.writer,
 			'credentials',
@@ -136,33 +138,50 @@ export class CredentialExporter {
 			{ id: credential.id, name: credential.name },
 			this.credentialSerializer.serialize(credential, {
 				data,
-				...(data !== undefined ? { dataIsComplete: isEqual(data, decryptedData) } : {}),
+				...(decryptedData !== undefined
+					? { omittedFields: findOmittedFields(decryptedData, data, properties) }
+					: {}),
 			}),
 		);
 	}
 
 	/**
-	 * An imported expression in a hidden field is lost when the destination shows another field set.
-	 * Add the plain values that decide which fields show, so the destination shows the same ones.
-	 * A secret never qualifies, and an unknown credential type adds nothing.
+	 * Adds the settings and the allowed domains list to the exported expressions. A secret never
+	 * qualifies, and an unknown credential type adds nothing.
 	 */
-	private withDisplayControllers(
-		type: string,
+	private withSettings(
+		properties: INodeProperties[] | undefined,
 		expressionData: SerializedCredentialData | undefined,
 		decryptedData: ICredentialDataDecryptedObject | undefined,
 	): SerializedCredentialData | undefined {
-		if (expressionData === undefined || decryptedData === undefined) return expressionData;
-
-		const properties = resolveCredentialProperties(this.credentialTypes, type);
-		if (properties === undefined) return expressionData;
+		if (decryptedData === undefined || properties === undefined) return expressionData;
 
 		const exported: SerializedCredentialData = { ...expressionData };
-		for (const name of findDisplayControllers(properties, Object.keys(expressionData))) {
-			const value = decryptedData[name];
-			if (name in exported || !isConfirmedControllerValue(properties, name, value)) continue;
+		for (const [name, value] of Object.entries(decryptedData)) {
+			if (name in exported || !isShareablePlainValue(properties, decryptedData, name, value)) {
+				continue;
+			}
 			exported[name] = value;
 		}
-		return exported;
+		return Object.keys(exported).length > 0 ? exported : undefined;
+	}
+
+	/**
+	 * Checks the finished data with the rule that the package readers apply. A value in Git cannot be
+	 * taken back, so a bug in the selection stops the export instead of writing the value.
+	 */
+	private assertShareable(
+		credentialId: string,
+		properties: INodeProperties[] | undefined,
+		data: SerializedCredentialData | undefined,
+	) {
+		if (data === undefined) return;
+		const { dropped } = keepShareableCredentialData(data, properties);
+		if (dropped.length > 0) {
+			throw new UnexpectedError(
+				`Credential "${credentialId}" has values that cannot travel in a package: ${dropped.join(', ')}`,
+			);
+		}
 	}
 
 	/** A credential has no owner column: its owner is the project on the `credential:owner` sharing. */

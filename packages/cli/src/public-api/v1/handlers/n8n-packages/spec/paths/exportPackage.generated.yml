@@ -122,11 +122,11 @@ requestBody:
           credentialExportPolicy:
             type: string
             enum:
-              - expression-values-only
+              - expressions-and-settings
               - no-values
-            default: expression-values-only
-            description: Whether expression values from credential data are bundled into the package. `expression-values-only` includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`). A literal value travels only when it decides whether another credential field shows (a toggle or an auth type, for example) and an exported expression sits in that field. No other literal value travels. `no-values` keeps credential data out of the package entirely, so each credential file carries only its id, name and type.
-            example: expression-values-only
+            default: expressions-and-settings
+            description: 'Which credential data travels in the package. `expressions-and-settings` includes fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`) and settings: the values of toggle, dropdown, multi-select and number fields that are not password fields. The allowed domains list travels together with its mode. Secrets and other text stay out of the package. The file lists the names of these fields in `omittedFields`, never their values. `no-values` keeps credential data out of the package entirely, so each credential file carries only its id, name, type and description.'
+            example: expressions-and-settings
           includeArchived:
             type: boolean
             default: false

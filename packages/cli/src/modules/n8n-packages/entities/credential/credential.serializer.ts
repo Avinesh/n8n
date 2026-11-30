@@ -38,10 +38,11 @@ export class CredentialSerializer {
 		credential: CredentialsEntity,
 		{
 			data,
-			dataIsComplete,
+			omittedFields,
 		}: {
 			data?: SerializedCredentialData;
-			dataIsComplete?: boolean;
+			/** Names of the fields that stay on the source. The data is complete when it is empty. */
+			omittedFields?: string[];
 		} = {},
 	): SerializedCredential {
 		return serializedCredentialSchema.parse(
@@ -52,7 +53,10 @@ export class CredentialSerializer {
 				// An empty description exports as `null`.
 				description: credential.description ?? null,
 				...(data !== undefined ? { data } : {}),
-				...(dataIsComplete !== undefined ? { dataIsComplete } : {}),
+				...(omittedFields?.length ? { omittedFields } : {}),
+				...(data !== undefined && omittedFields !== undefined
+					? { dataIsComplete: omittedFields.length === 0 }
+					: {}),
 			}),
 		);
 	}

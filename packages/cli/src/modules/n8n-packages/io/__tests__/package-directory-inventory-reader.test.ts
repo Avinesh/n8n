@@ -50,6 +50,24 @@ describe('PackageDirectoryInventoryReader', () => {
 		credentialTypes.recognizes.mockReset().mockReturnValue(false);
 	});
 
+	it('says that the source is newer when a file from a newer n8n fails validation', async () => {
+		await expect(
+			reader.read(
+				sourceOf({
+					'manifest.json': { sourceN8nVersion: '999.0.0' },
+					'credentials/pg-c1/credential.json': {
+						id: 'c1',
+						name: 'c1',
+						type: 'postgres',
+						futureKey: true,
+					},
+				}),
+			),
+		).rejects.toThrow(
+			/failed schema validation\. The package comes from n8n 999\.0\.0, which is newer than this instance/,
+		);
+	});
+
 	it('drops the credential values that may not travel, as the package parser does', async () => {
 		credentialTypes.recognizes.mockReturnValue(true);
 		credentialTypes.getByName.mockReturnValue(postgresLikeCredentialType);
@@ -70,6 +88,7 @@ describe('PackageDirectoryInventoryReader', () => {
 			name: 'c1',
 			type: 'postgres',
 			data: { caCertificate: '={{ $secrets.ca }}', ssl: 'require' },
+			omittedFields: ['password'],
 			dataIsComplete: false,
 		});
 	});

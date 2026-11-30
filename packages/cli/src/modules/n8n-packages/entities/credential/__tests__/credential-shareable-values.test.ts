@@ -6,166 +6,17 @@ import { mock } from 'vitest-mock-extended';
 import type { CredentialTypes } from '@/credential-types';
 
 import {
-	dropUnconfirmedCredentialData,
-	findDisplayControllers,
-	isConfirmedControllerValue,
-	keepConfirmedCredentialData,
+	dropUnshareableCredentialData,
+	findOmittedFields,
+	isSettingValue,
+	keepShareableCredentialData,
 	resolveCredentialProperties,
-} from '../credential-display-controllers';
+} from '../credential-shareable-values';
 import { postgresLikeCredentialType } from './postgres-like-credential-type';
 
 const postgresLike = postgresLikeCredentialType.properties;
 
-describe('findDisplayControllers', () => {
-	it('returns the controller of a field that carries an exported expression', () => {
-		const controllers = findDisplayControllers(
-			[
-				{ displayName: 'Auth', name: 'authentication', type: 'boolean', default: false },
-				{
-					displayName: 'User',
-					name: 'username',
-					type: 'string',
-					displayOptions: { show: { authentication: [true] } },
-					default: '',
-				},
-			],
-			['username'],
-		);
-
-		expect(controllers).toEqual(new Set(['authentication']));
-	});
-
-	it('walks up the chain: the controller of a controller travels too', () => {
-		const controllers = findDisplayControllers(postgresLike, ['caCertificate']);
-
-		expect(controllers).toEqual(new Set(['ssl', 'allowUnauthorizedCerts']));
-	});
-
-	it('also reads `hide` conditions', () => {
-		const controllers = findDisplayControllers(
-			[
-				{ displayName: 'Mode', name: 'mode', type: 'options', options: [], default: 'a' },
-				{
-					displayName: 'Token',
-					name: 'token',
-					type: 'string',
-					displayOptions: { hide: { mode: ['none'] } },
-					default: '',
-				},
-			],
-			['token'],
-		);
-
-		expect(controllers).toEqual(new Set(['mode']));
-	});
-
-	it('returns nothing when the exported field is always visible', () => {
-		expect(findDisplayControllers(postgresLike, ['host'])).toEqual(new Set());
-	});
-
-	it('returns nothing for a name that is not in the type', () => {
-		expect(findDisplayControllers(postgresLike, ['doesNotExist'])).toEqual(new Set());
-	});
-
-	it.each<[string, INodeProperties]>([
-		['a string field', { displayName: 'C', name: 'c', type: 'string', default: '' }],
-		['a number field', { displayName: 'C', name: 'c', type: 'number', default: 0 }],
-		[
-			'a password field of a qualifying type',
-			{
-				displayName: 'C',
-				name: 'c',
-				type: 'boolean',
-				typeOptions: { password: true },
-				default: false,
-			},
-		],
-	])('excludes %s as a controller', (_label, controller) => {
-		const controllers = findDisplayControllers(
-			[
-				controller,
-				{
-					displayName: 'Key',
-					name: 'key',
-					type: 'string',
-					displayOptions: { show: { c: [true] } },
-					default: '',
-				},
-			],
-			['key'],
-		);
-
-		expect(controllers).toEqual(new Set());
-	});
-
-	it('still walks through a non-qualifying controller to reach a qualifying one', () => {
-		const controllers = findDisplayControllers(
-			[
-				{ displayName: 'Toggle', name: 'toggle', type: 'boolean', default: false },
-				{
-					displayName: 'Label',
-					name: 'label',
-					type: 'string',
-					displayOptions: { show: { toggle: [true] } },
-					default: '',
-				},
-				{
-					displayName: 'Key',
-					name: 'key',
-					type: 'string',
-					displayOptions: { show: { label: ['x'] } },
-					default: '',
-				},
-			],
-			['key'],
-		);
-
-		expect(controllers).toEqual(new Set(['toggle']));
-	});
-
-	it('terminates on a cycle in displayOptions', () => {
-		const controllers = findDisplayControllers(
-			[
-				{
-					displayName: 'A',
-					name: 'a',
-					type: 'boolean',
-					displayOptions: { show: { b: [true] } },
-					default: false,
-				},
-				{
-					displayName: 'B',
-					name: 'b',
-					type: 'boolean',
-					displayOptions: { show: { a: [true] } },
-					default: false,
-				},
-			],
-			['a'],
-		);
-
-		expect(controllers).toEqual(new Set(['a', 'b']));
-	});
-
-	it('ignores display keys that are not field names, such as @version', () => {
-		const controllers = findDisplayControllers(
-			[
-				{
-					displayName: 'Key',
-					name: 'key',
-					type: 'string',
-					displayOptions: { show: { '@version': [1] } },
-					default: '',
-				},
-			],
-			['key'],
-		);
-
-		expect(controllers).toEqual(new Set());
-	});
-});
-
-describe('isConfirmedControllerValue', () => {
+describe('isSettingValue', () => {
 	const properties: INodeProperties[] = [
 		{ displayName: 'Toggle', name: 'toggle', type: 'boolean', default: false },
 		{ displayName: 'Port', name: 'port', type: 'number', default: 1 },
@@ -190,6 +41,14 @@ describe('isConfirmedControllerValue', () => {
 			default: [],
 		},
 		{ displayName: 'Host', name: 'host', type: 'string', default: '' },
+		{
+			displayName: 'PIN',
+			name: 'pin',
+			type: 'number',
+			typeOptions: { password: true },
+			default: 0,
+		},
+		{ displayName: 'Extra', name: 'extra', type: 'json', default: '' },
 	];
 
 	it.each([
@@ -198,15 +57,20 @@ describe('isConfirmedControllerValue', () => {
 		['mode', 'b'],
 		['scopes', ['read', 'write']],
 		['scopes', []],
+		['port', 5432],
+		['port', 0],
 	])('accepts %s = %j', (name, value) => {
-		expect(isConfirmedControllerValue(properties, name, value)).toBe(true);
+		expect(isSettingValue(properties, name, value)).toBe(true);
 	});
 
 	it.each([
 		['toggle', 'false'],
 		['toggle', 1],
-		['port', 5432],
 		['port', '5432'],
+		['port', Number.NaN],
+		['port', Number.POSITIVE_INFINITY],
+		['pin', 1234],
+		['extra', '{}'],
 		['mode', 'not-listed'],
 		['mode', ['a']],
 		['scopes', ['read', 'admin']],
@@ -214,7 +78,7 @@ describe('isConfirmedControllerValue', () => {
 		['host', 'db.internal'],
 		['missing', true],
 	])('rejects %s = %j', (name, value) => {
-		expect(isConfirmedControllerValue(properties, name, value)).toBe(false);
+		expect(isSettingValue(properties, name, value)).toBe(false);
 	});
 });
 
@@ -343,11 +207,83 @@ describe('resolveCredentialProperties', () => {
 	});
 });
 
-describe('keepConfirmedCredentialData', () => {
+const DOMAIN_FIELDS: INodeProperties[] = [
+	{
+		displayName: 'Allowed HTTP Request Domains',
+		name: 'allowedHttpRequestDomains',
+		type: 'options',
+		options: [
+			{ name: 'All', value: 'all' },
+			{ name: 'Specific Domains', value: 'domains' },
+			{ name: 'None', value: 'none' },
+		],
+		default: 'all',
+	},
+	{ displayName: 'Allowed Domains', name: 'allowedDomains', type: 'string', default: '' },
+];
+
+describe('keepShareableCredentialData', () => {
 	const EXPRESSION = '={{ $secrets.ca }}';
+	const withPort: INodeProperties[] = [
+		...postgresLike,
+		{ displayName: 'Port', name: 'port', type: 'number', default: 5432 },
+		...DOMAIN_FIELDS,
+	];
+
+	it('keeps expressions and settings, and drops text and secrets', () => {
+		const { data, dropped } = keepShareableCredentialData(
+			{
+				host: 'db.internal',
+				password: 'plain-secret',
+				user: '={{ $vars.DB_USER }}',
+				port: 6543,
+				ssl: 'require',
+				allowUnauthorizedCerts: false,
+			},
+			withPort,
+		);
+
+		expect(data).toEqual({
+			user: '={{ $vars.DB_USER }}',
+			port: 6543,
+			ssl: 'require',
+			allowUnauthorizedCerts: false,
+		});
+		expect(dropped.sort()).toEqual(['host', 'password']);
+	});
+
+	it('keeps a setting that no expression depends on', () => {
+		expect(keepShareableCredentialData({ ssl: 'require' }, postgresLike)).toEqual({
+			data: { ssl: 'require' },
+			dropped: [],
+		});
+	});
+
+	it('keeps the allowed domains list with the mode that uses it', () => {
+		const { data, dropped } = keepShareableCredentialData(
+			{ allowedHttpRequestDomains: 'domains', allowedDomains: 'api.example.com' },
+			withPort,
+		);
+
+		expect(data).toEqual({
+			allowedHttpRequestDomains: 'domains',
+			allowedDomains: 'api.example.com',
+		});
+		expect(dropped).toEqual([]);
+	});
+
+	it('drops the allowed domains list when the mode does not use it', () => {
+		const { data, dropped } = keepShareableCredentialData(
+			{ allowedHttpRequestDomains: 'all', allowedDomains: 'api.example.com' },
+			withPort,
+		);
+
+		expect(data).toEqual({ allowedHttpRequestDomains: 'all' });
+		expect(dropped).toEqual(['allowedDomains']);
+	});
 
 	it('removes a never-exported key from inside a kept expression value', () => {
-		const { data, dropped } = keepConfirmedCredentialData(
+		const { data, dropped } = keepShareableCredentialData(
 			{ nested: { token: EXPRESSION, oauthTokenData: { access_token: 'plain-token' } } },
 			postgresLike,
 		);
@@ -357,7 +293,7 @@ describe('keepConfirmedCredentialData', () => {
 	});
 
 	it('drops a top-level never-exported key', () => {
-		const { data, dropped } = keepConfirmedCredentialData(
+		const { data, dropped } = keepShareableCredentialData(
 			{ caCertificate: EXPRESSION, oauthTokenData: EXPRESSION },
 			postgresLike,
 		);
@@ -366,18 +302,8 @@ describe('keepConfirmedCredentialData', () => {
 		expect(dropped).toEqual(['oauthTokenData']);
 	});
 
-	it('drops a controller that no kept expression depends on', () => {
-		const { data, dropped } = keepConfirmedCredentialData(
-			{ host: EXPRESSION, ssl: 'require' },
-			postgresLike,
-		);
-
-		expect(data).toEqual({ host: EXPRESSION });
-		expect(dropped).toEqual(['ssl']);
-	});
-
-	it('drops a controller value that the field cannot hold', () => {
-		const { data, dropped } = keepConfirmedCredentialData(
+	it('drops a setting value that the field cannot hold', () => {
+		const { data, dropped } = keepShareableCredentialData(
 			{ caCertificate: EXPRESSION, ssl: 'hunter2', allowUnauthorizedCerts: 'false' },
 			postgresLike,
 		);
@@ -387,7 +313,42 @@ describe('keepConfirmedCredentialData', () => {
 	});
 });
 
-describe('dropUnconfirmedCredentialData', () => {
+describe('findOmittedFields', () => {
+	it('names the declared fields with a value that are not in the package, sorted', () => {
+		expect(
+			findOmittedFields(
+				{
+					password: 'secret',
+					host: 'db.internal',
+					ssl: 'require',
+					caCertificate: '',
+					leftover: 'from an old version',
+					oauthTokenData: { access_token: 'token' },
+				},
+				{ ssl: 'require' },
+				postgresLike,
+			),
+		).toEqual(['host', 'password']);
+	});
+
+	it('names a field whose value is only partly in the package', () => {
+		expect(
+			findOmittedFields(
+				{ host: { a: '={{ $vars.A }}', b: 'plain' } },
+				{ host: { a: '={{ $vars.A }}' } },
+				postgresLike,
+			),
+		).toEqual(['host']);
+	});
+
+	it('names every field with a value when the credential type is not known', () => {
+		expect(findOmittedFields({ leftover: 'x', empty: '' }, undefined, undefined)).toEqual([
+			'leftover',
+		]);
+	});
+});
+
+describe('dropUnshareableCredentialData', () => {
 	const EXPRESSION = '={{ $secrets.ca }}';
 
 	function knownPostgres() {
@@ -407,33 +368,40 @@ describe('dropUnconfirmedCredentialData', () => {
 	it('returns the credential as it is when nothing is dropped', () => {
 		const credential = file({ caCertificate: EXPRESSION, ssl: 'require' });
 
-		expect(dropUnconfirmedCredentialData(credential, knownPostgres())).toEqual({
+		expect(dropUnshareableCredentialData(credential, knownPostgres())).toEqual({
 			credential,
 			dropped: [],
 		});
 	});
 
 	it('returns a credential without data as it is', () => {
-		expect(dropUnconfirmedCredentialData(file(), knownPostgres())).toEqual({
+		expect(dropUnshareableCredentialData(file(), knownPostgres())).toEqual({
 			credential: file(),
 			dropped: [],
 		});
 	});
 
-	it('removes the dropped values, names the fields, and marks the data as incomplete', () => {
-		const result = dropUnconfirmedCredentialData(
-			file({ caCertificate: EXPRESSION, password: 'plain-secret' }),
+	it('removes the dropped values, adds them to the omitted fields, and marks the data as incomplete', () => {
+		const result = dropUnshareableCredentialData(
+			{
+				...file({ caCertificate: EXPRESSION, password: 'plain-secret' }),
+				omittedFields: ['host'],
+			},
 			knownPostgres(),
 		);
 
 		expect(result).toEqual({
-			credential: { ...file({ caCertificate: EXPRESSION }), dataIsComplete: false },
+			credential: {
+				...file({ caCertificate: EXPRESSION }),
+				omittedFields: ['host', 'password'],
+				dataIsComplete: false,
+			},
 			dropped: ['password'],
 		});
 	});
 
 	it('omits data when every value is dropped', () => {
-		const { credential, dropped } = dropUnconfirmedCredentialData(
+		const { credential, dropped } = dropUnshareableCredentialData(
 			file({ password: 'plain-secret' }),
 			knownPostgres(),
 		);
@@ -443,12 +411,12 @@ describe('dropUnconfirmedCredentialData', () => {
 	});
 
 	it('drops every plain value when the credential type is not known', () => {
-		const { credential, dropped } = dropUnconfirmedCredentialData(
-			file({ caCertificate: EXPRESSION, ssl: 'require' }),
+		const { credential, dropped } = dropUnshareableCredentialData(
+			file({ caCertificate: EXPRESSION, ssl: 'require', port: 5432 }),
 			mock<CredentialTypes>(),
 		);
 
 		expect(credential.data).toEqual({ caCertificate: EXPRESSION });
-		expect(dropped).toEqual(['ssl']);
+		expect(dropped).toEqual(['ssl', 'port']);
 	});
 });

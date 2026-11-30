@@ -19,7 +19,9 @@ import { ZodError } from 'zod';
 
 import { CredentialTypes } from '@/credential-types';
 
-import { dropUnconfirmedCredentialData } from '../../entities/credential/credential-display-controllers';
+import { newerSourceVersionHint } from '../../engine/newer-source-version';
+import { dropUnshareableCredentialData } from '../../entities/credential/credential-shareable-values';
+import { MANIFEST_FILE } from '../../spec/constants';
 import {
 	WorkflowSerializer,
 	type WorkflowPackageContent,
@@ -227,7 +229,7 @@ export class PackageDirectoryInventoryReader {
 		for (const file of files.filter((f) => f.kind === 'credentials')) {
 			if (!isCollectionLocation(file.segments, 'credentials')) throw unsupportedLocation(file);
 			// The Apply preview shows this data in the editor, so it follows the same rule as the import.
-			const { credential } = dropUnconfirmedCredentialData(
+			const { credential } = dropUnshareableCredentialData(
 				await this.readEntity(source, file, serializedCredentialSchema),
 				this.credentialTypes,
 			);
@@ -301,11 +303,25 @@ export class PackageDirectoryInventoryReader {
 			return schema.parse(wire);
 		} catch (cause) {
 			if (cause instanceof ZodError) {
-				throw new UserError(`Package ${label} file at ${file.path} failed schema validation.`, {
-					cause,
-				});
+				const hint = newerSourceVersionHint(await this.readSourceVersion(source));
+				throw new UserError(
+					`Package ${label} file at ${file.path} failed schema validation.${hint}`,
+					{ cause },
+				);
 			}
 			throw cause;
+		}
+	}
+
+	/** The n8n version that wrote the package, when the manifest is there and readable. */
+	private async readSourceVersion(source: PackageFileSource): Promise<string | undefined> {
+		try {
+			const manifest = jsonParse<{ sourceN8nVersion?: unknown }>(
+				(await source.readFile(MANIFEST_FILE)).toString('utf-8'),
+			);
+			return typeof manifest.sourceN8nVersion === 'string' ? manifest.sourceN8nVersion : undefined;
+		} catch {
+			return undefined;
 		}
 	}
 }

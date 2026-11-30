@@ -72,7 +72,7 @@ const SELECT_EXPORTED_DATA: Record<
 		getDecryptedData: () => Promise<ICredentialDataDecryptedObject>,
 	) => Promise<SerializedCredentialData | undefined>
 > = {
-	'expression-values-only': async (getDecryptedData) => {
+	'expressions-and-settings': async (getDecryptedData) => {
 		const filtered = filterObject(await getDecryptedData());
 		return Object.keys(filtered).length > 0 ? filtered : undefined;
 	},

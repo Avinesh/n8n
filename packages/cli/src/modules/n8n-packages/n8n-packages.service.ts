@@ -225,7 +225,7 @@ export class N8nPackagesService {
 		const includeTags = (request.includeTags ?? true) && !this.globalConfig.tags.disabled;
 		const versionPolicy = request.versionPolicy ?? ExportVersionPolicy.Latest;
 		const credentialExportPolicy =
-			request.credentialExportPolicy ?? CredentialExportPolicy.ExpressionValuesOnly;
+			request.credentialExportPolicy ?? CredentialExportPolicy.ExpressionsAndSettings;
 		const includeArchived = request.includeArchived ?? false;
 
 		const { folderExportResult, workflowExportResult, projectExportResult, agentExportResult } =
