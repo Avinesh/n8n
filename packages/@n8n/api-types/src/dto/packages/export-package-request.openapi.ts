@@ -47,7 +47,7 @@ export const exportPackageRequestFieldDocs = {
 	},
 	credentialExportPolicy: {
 		description:
-			'Which credential data travels in the package. `expressions-and-settings` includes fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`) and settings: the values of toggle, dropdown, multi-select and number fields that are not password fields. The allowed domains list travels together with its mode. Secrets and other text stay out of the package. The file lists the names of these fields in `omittedFields`, never their values. `no-values` keeps credential data out of the package entirely, so each credential file carries only its id, name, type and description.',
+			'Which credential data travels in the package. `expressions-and-settings` includes fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`) and settings: the values of toggle, dropdown, multi-select and number fields that the credential type declares, that are not password fields, and that hold a valid value for the field. The allowed domains list travels together with its mode. Secrets and other text stay out of the package. The file lists in `omittedFields` the names of fields that have a value on the source but are not in the package, never their values. `no-values` keeps credential data out of the package entirely, so each credential file carries only its id, name, type and description.',
 		example: 'expressions-and-settings' as const,
 	},
 	includeArchived: {

@@ -1,6 +1,11 @@
 import type { SerializedCredential, SerializedCredentialData } from '@n8n/api-types';
 import isEqual from 'lodash/isEqual';
-import { NodeHelpers, type ICredentialType, type INodeProperties } from 'n8n-workflow';
+import {
+	DOMAIN_RESTRICTION_FIELDS,
+	NodeHelpers,
+	type ICredentialType,
+	type INodeProperties,
+} from 'n8n-workflow';
 
 import type { CredentialTypes } from '@/credential-types';
 
@@ -19,16 +24,12 @@ import {
  * credential type declares and that has no password flag. A secret cannot hide in such a field.
  */
 
-const SETTING_FIELD_TYPES = new Set<INodeProperties['type']>([
-	'boolean',
-	'options',
-	'multiOptions',
-	'number',
-]);
-
-// n8n adds these fields to credential types itself, so their content is known.
-const DOMAIN_MODE_FIELD = 'allowedHttpRequestDomains';
-const DOMAIN_LIST_FIELD = 'allowedDomains';
+// n8n adds the domain restriction fields to credential types itself, so their content is known.
+// The list field declares which modes show it; the list travels with exactly those modes.
+const DOMAIN_MODE = DOMAIN_RESTRICTION_FIELDS.find(({ type }) => type === 'options');
+const DOMAIN_LIST = DOMAIN_RESTRICTION_FIELDS.find(({ type }) => type === 'string');
+const DOMAIN_LIST_MODES: unknown[] =
+	(DOMAIN_MODE && DOMAIN_LIST?.displayOptions?.show?.[DOMAIN_MODE.name]) || [];
 
 /**
  * The fields of a credential type, with the fields of its parent types (`extends`).
@@ -78,8 +79,7 @@ export function isSettingValue(
 	value: unknown,
 ): value is string | number | boolean | string[] {
 	const property = properties.find((candidate) => candidate.name === name);
-	if (!property || !SETTING_FIELD_TYPES.has(property.type)) return false;
-	if (property.typeOptions?.password === true) return false;
+	if (!property || property.typeOptions?.password === true) return false;
 
 	switch (property.type) {
 		case 'boolean':
@@ -102,12 +102,14 @@ function isDomainListValue(
 	name: string,
 	value: unknown,
 ): value is string {
+	if (!DOMAIN_MODE || !DOMAIN_LIST || name !== DOMAIN_LIST.name || typeof value !== 'string') {
+		return false;
+	}
+	const mode = data[DOMAIN_MODE.name];
 	return (
-		name === DOMAIN_LIST_FIELD &&
-		typeof value === 'string' &&
-		properties.some((property) => property.name === DOMAIN_LIST_FIELD) &&
-		data[DOMAIN_MODE_FIELD] === 'domains' &&
-		isSettingValue(properties, DOMAIN_MODE_FIELD, 'domains')
+		properties.some((property) => property.name === DOMAIN_LIST.name) &&
+		DOMAIN_LIST_MODES.includes(mode) &&
+		isSettingValue(properties, DOMAIN_MODE.name, mode)
 	);
 }
 
@@ -193,16 +195,21 @@ export function dropUnshareableCredentialData(
 
 	const properties = resolveCredentialProperties(credentialTypes, credential.type);
 	const { data, dropped } = keepShareableCredentialData(credential.data, properties);
-	if (dropped.length === 0) return { credential, dropped };
+	const omittedFields =
+		dropped.length > 0
+			? [...new Set([...(credential.omittedFields ?? []), ...dropped])].sort()
+			: credential.omittedFields;
+	// An older file without the list keeps its own flag.
+	if (omittedFields === undefined) return { credential, dropped };
 
 	const { data: _discarded, ...rest } = credential;
-	const omittedFields = [...new Set([...(credential.omittedFields ?? []), ...dropped])].sort();
 	return {
 		credential: {
 			...rest,
 			...(data !== undefined ? { data } : {}),
 			omittedFields,
-			dataIsComplete: false,
+			// Completeness follows the list, so the file cannot contradict itself.
+			dataIsComplete: omittedFields.length === 0,
 		},
 		dropped,
 	};

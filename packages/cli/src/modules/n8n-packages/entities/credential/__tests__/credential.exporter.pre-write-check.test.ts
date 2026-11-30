@@ -53,8 +53,10 @@ it('stops the export when a selected value breaks the rule, and writes no file',
 			credentialExportPolicy: 'expressions-and-settings',
 		});
 
-	await expect(exportOnce()).rejects.toThrow(UnexpectedError);
-	await expect(exportOnce()).rejects.toThrow(
+	const error: unknown = await exportOnce().catch((caught: unknown) => caught);
+	expect(error).toBeInstanceOf(UnexpectedError);
+	expect(error).toHaveProperty(
+		'message',
 		'Credential "cred_1" has values that cannot travel in a package: host',
 	);
 	expect(writer.files).toEqual([]);

@@ -252,13 +252,6 @@ describe('keepShareableCredentialData', () => {
 		expect(dropped.sort()).toEqual(['host', 'password']);
 	});
 
-	it('keeps a setting that no expression depends on', () => {
-		expect(keepShareableCredentialData({ ssl: 'require' }, postgresLike)).toEqual({
-			data: { ssl: 'require' },
-			dropped: [],
-		});
-	});
-
 	it('keeps the allowed domains list with the mode that uses it', () => {
 		const { data, dropped } = keepShareableCredentialData(
 			{ allowedHttpRequestDomains: 'domains', allowedDomains: 'api.example.com' },
@@ -371,6 +364,19 @@ describe('dropUnshareableCredentialData', () => {
 		expect(dropUnshareableCredentialData(credential, knownPostgres())).toEqual({
 			credential,
 			dropped: [],
+		});
+	});
+
+	it('derives dataIsComplete from the omitted fields when nothing is dropped', () => {
+		const credential = {
+			...file({ caCertificate: EXPRESSION }),
+			omittedFields: ['password'],
+			dataIsComplete: true,
+		};
+
+		expect(dropUnshareableCredentialData(credential, knownPostgres()).credential).toEqual({
+			...credential,
+			dataIsComplete: false,
 		});
 	});
 

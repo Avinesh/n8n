@@ -7,6 +7,10 @@ describe('newerSourceVersionHint', () => {
 		);
 	});
 
+	it('treats a release as newer than its own prerelease', () => {
+		expect(newerSourceVersionHint('2.52.0', '2.52.0-beta.1')).toContain('newer than this instance');
+	});
+
 	it.each([
 		['2.51.3', '2.51.3'],
 		['2.50.0', '2.51.3'],

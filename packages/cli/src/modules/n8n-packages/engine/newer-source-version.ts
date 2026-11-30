@@ -1,5 +1,5 @@
 import { getN8nVersion } from '@n8n/backend-common';
-import { coerce, gt } from 'semver';
+import { gt, valid } from 'semver';
 
 /**
  * The sentence to add when a package file fails validation because a newer n8n exported it.
@@ -10,9 +10,11 @@ export function newerSourceVersionHint(
 	sourceN8nVersion: string | undefined,
 	instanceVersion: string = getN8nVersion(),
 ): string {
-	const source = coerce(sourceN8nVersion);
-	const instance = coerce(instanceVersion);
-	if (!source || !instance || !gt(source, instance)) return '';
+	// Compare full versions, so a release counts as newer than its own prerelease.
+	if (sourceN8nVersion === undefined || !valid(sourceN8nVersion) || !valid(instanceVersion)) {
+		return '';
+	}
+	if (!gt(sourceN8nVersion, instanceVersion)) return '';
 
 	return ` The package comes from n8n ${sourceN8nVersion}, which is newer than this instance (${instanceVersion}). Update this instance to apply the package.`;
 }
