@@ -21,11 +21,15 @@ export function newerSourceVersionHint(
 }
 
 /**
- * The sentence to add when a package file fails validation because it has fields that this
- * version does not know. A newer n8n adds fields when the format grows. Needs no manifest, so a
- * reader that works from the entity files alone can use it.
+ * The sentences to add when a package file fails validation because it has fields that this
+ * version does not know. A newer n8n adds fields when the format grows, but a hand edit can add
+ * one too, so the hint names the fields and both fixes. Needs no manifest, so a reader that works
+ * from the entity files alone can use it.
  */
 export function unknownFieldsHint(error: ZodError): string {
-	if (!error.issues.some(({ code }) => code === 'unrecognized_keys')) return '';
-	return ' The file has fields that this n8n version does not know. It probably comes from a newer n8n version. Update this instance to apply the package.';
+	const unknown = error.issues.flatMap((issue) =>
+		issue.code === 'unrecognized_keys' ? issue.keys : [],
+	);
+	if (unknown.length === 0) return '';
+	return ` This n8n version does not know the fields ${unknown.join(', ')}. If the package comes from a newer n8n version, update this instance. If someone edited the file, remove the fields.`;
 }

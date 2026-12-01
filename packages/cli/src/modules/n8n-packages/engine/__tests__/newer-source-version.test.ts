@@ -31,9 +31,9 @@ describe('unknownFieldsHint', () => {
 		return result.error;
 	};
 
-	it('suggests an update for a field that this version does not know', () => {
-		expect(unknownFieldsHint(errorFor({ id: 'a', futureKey: true }))).toContain(
-			'probably comes from a newer n8n version',
+	it('names the unknown fields and both fixes', () => {
+		expect(unknownFieldsHint(errorFor({ id: 'a', futureKey: true, otherKey: 1 }))).toBe(
+			' This n8n version does not know the fields futureKey, otherKey. If the package comes from a newer n8n version, update this instance. If someone edited the file, remove the fields.',
 		);
 	});
 

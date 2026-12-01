@@ -50,7 +50,7 @@ describe('PackageDirectoryInventoryReader', () => {
 		credentialTypes.recognizes.mockReset().mockReturnValue(false);
 	});
 
-	it('suggests an update when a file has fields that this version does not know', async () => {
+	it('names the fields that this version does not know when a file fails validation', async () => {
 		await expect(
 			reader.read(
 				sourceOf({
@@ -63,7 +63,7 @@ describe('PackageDirectoryInventoryReader', () => {
 				}),
 			),
 		).rejects.toThrow(
-			'failed schema validation. The file has fields that this n8n version does not know.',
+			'failed schema validation. This n8n version does not know the fields futureKey.',
 		);
 	});
 
