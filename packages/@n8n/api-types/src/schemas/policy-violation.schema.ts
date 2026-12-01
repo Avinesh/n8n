@@ -65,8 +65,11 @@ export const policyViolationSchema = z.object({
 	/** Id of the policy that set `limit`. Absent when no policy did, as for the instance limit. */
 	policyId: z.string().optional(),
 
-	/** Name of the policy in `policyId`. Present when `policyId` is present. */
-	policyName: z.string().optional(),
+	/**
+	 * Name of the policy in `policyId`. Present when `policyId` is present. `null` when the
+	 * limit is the own limit of the project, which has no name.
+	 */
+	policyName: z.string().nullable().optional(),
 });
 
 export type PolicyViolation = z.infer<typeof policyViolationSchema>;

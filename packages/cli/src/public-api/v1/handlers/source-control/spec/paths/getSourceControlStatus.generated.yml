@@ -158,6 +158,7 @@ responses:
                               type: string
                             policyName:
                               type: string
+                              nullable: true
                           required:
                             - kind
                             - checkId

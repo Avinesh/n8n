@@ -190,6 +190,7 @@ responses:
                               type: string
                             policyName:
                               type: string
+                              nullable: true
                           required:
                             - kind
                             - checkId
@@ -369,6 +370,7 @@ responses:
                               type: string
                             policyName:
                               type: string
+                              nullable: true
                           required:
                             - kind
                             - checkId

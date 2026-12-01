@@ -124,6 +124,24 @@ describe('ExecutionLimitPolicyCheck with a database', () => {
 		expect((await admit(free.id)).violations).toEqual([]);
 	});
 
+	it('names no policy when the project has its own limits', async () => {
+		const project = await createTeamProject();
+		const own = await Container.get(ExecutionLimitsService).setOwnProjectLimits(
+			project.id,
+			{ periodUnit: 'month', maxExecutions: 5 },
+			null,
+		);
+		await Container.get(DataSource)
+			.getRepository(ExecutionLimitUsage)
+			.insert({ ...usageRow(5), projectId: project.id });
+		await Container.get(ExecutionLimitsSnapshot).reload();
+		await Container.get(ExecutionUsageCache).refresh();
+
+		expect((await admit(project.id)).violations).toEqual([
+			expect.objectContaining({ scope: 'project', policyId: own.id, policyName: null }),
+		]);
+	});
+
 	it('refuses a run above the limit when the licence turns on after an unlicensed boot', async () => {
 		const project = await createTeamProject();
 		const dataSource = Container.get(DataSource);

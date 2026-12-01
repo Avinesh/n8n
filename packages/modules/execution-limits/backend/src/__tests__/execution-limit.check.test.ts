@@ -125,6 +125,21 @@ describe('ExecutionLimitPolicyCheck', () => {
 		]);
 	});
 
+	it('gives a null policy name when the limit is the own limit of the project', async () => {
+		limitsService.getApplicableLimits.mockReturnValue({
+			periodUnit: 'month',
+			projectMaxExecutions: 10,
+			instanceMaxExecutions: null,
+			projectPeriodUnit: 'month',
+			projectPolicy: { id: 'own-policy', name: null },
+		});
+		setUsage(12, null);
+
+		expect(await run()).toEqual([
+			expect.objectContaining({ scope: 'project', policyId: 'own-policy', policyName: null }),
+		]);
+	});
+
 	it('checks only the instance limit for a run with no project', async () => {
 		setLimits(null, 50);
 		setUsage(null, 50);
