@@ -1,6 +1,18 @@
 import { executionLimitSettingsSchema, type ExecutionLimitSettings } from '@n8n/api-types';
 
-import type { ExecutionLimitChange, PolicyValues, ProjectPolicy } from './execution-limits.types';
+import type { ExecutionLimitChange, PolicyContent, ProjectPolicy } from './execution-limits.types';
+
+/** A maximum equal to the instance limit is allowed. No maximum is never above it. */
+export function isAboveInstanceLimit(
+	maxExecutions: number | null,
+	instanceMaxExecutions: number | null,
+): boolean {
+	return (
+		instanceMaxExecutions !== null &&
+		maxExecutions !== null &&
+		maxExecutions > instanceMaxExecutions
+	);
+}
 
 export function diffLimitSettings(
 	before: ExecutionLimitSettings,
@@ -18,16 +30,24 @@ export function diffLimitSettings(
 		}));
 }
 
-/** One change for the policy, or none when the name and the maximum stay the same. */
+/** One change for the policy, or none when its name, period and maximum stay the same. */
 export function diffPolicy(
 	policyId: string,
-	before: PolicyValues | null,
-	after: PolicyValues | null,
+	before: PolicyContent | null,
+	after: PolicyContent | null,
 ): ExecutionLimitChange[] {
-	if (before?.name === after?.name && before?.maxExecutions === after?.maxExecutions) return [];
+	if (
+		before?.name === after?.name &&
+		before?.periodUnit === after?.periodUnit &&
+		before?.maxExecutions === after?.maxExecutions
+	) {
+		return [];
+	}
 
-	const values = (policy: PolicyValues | null) =>
-		policy ? { name: policy.name, maxExecutions: policy.maxExecutions } : null;
+	const values = (policy: PolicyContent | null): PolicyContent | null =>
+		policy
+			? { name: policy.name, periodUnit: policy.periodUnit, maxExecutions: policy.maxExecutions }
+			: null;
 
 	return [
 		{
@@ -95,14 +115,22 @@ export function resolveProjectPolicies(rows: ProjectPolicy[]): {
 	for (const row of rows) {
 		const current = byProject.get(row.projectId);
 		if (current) several.add(row.projectId);
-		if (!current || isLower(row, current)) byProject.set(row.projectId, row);
+		if (!current || isLowerLimit(row, current)) byProject.set(row.projectId, row);
 	}
 
 	return { byProject, projectsWithSeveralPolicies: [...several] };
 }
 
-function isLower(a: ProjectPolicy, b: ProjectPolicy): boolean {
-	return a.maxExecutions === b.maxExecutions
-		? a.policyId < b.policyId
-		: a.maxExecutions < b.maxExecutions;
+/**
+ * True when policy `a` sets a lower limit than `b`. A `null` maximum is no limit, so any
+ * number is lower. The lowest policy id wins between two equal maximums.
+ */
+export function isLowerLimit(
+	a: { policyId: string; maxExecutions: number | null },
+	b: { policyId: string; maxExecutions: number | null },
+): boolean {
+	if (a.maxExecutions === b.maxExecutions) return a.policyId < b.policyId;
+	if (a.maxExecutions === null) return false;
+	if (b.maxExecutions === null) return true;
+	return a.maxExecutions < b.maxExecutions;
 }
