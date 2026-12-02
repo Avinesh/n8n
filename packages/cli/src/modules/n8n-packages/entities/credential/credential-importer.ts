@@ -118,96 +118,111 @@ export class CredentialImporter {
 		const requested = request.selectedCredentials ?? [];
 		if (requested.length === 0) return { selected, forbidden };
 
-		const destinations = new Map(
-			(
-				await Promise.all(
-					requested.map(
-						async ({ id }) =>
-							[
-								id,
-								await this.credentialsFinder.findById(id, { includeSharedProject: true }),
-							] as const,
-					),
-				)
-			).filter((entry): entry is [string, CredentialsEntity] => entry[1] !== null),
-		);
-		const destinationIds = [...destinations.keys()];
+		const destinations = await this.findDestinations(requested.map(({ id }) => id));
+		const ids = [...destinations.keys()];
 		const [updatable, readable] = await Promise.all([
-			this.credentialsFinder.findCredentialIdsWithScopeForUser(destinationIds, context.user, [
-				'credential:update',
-			]),
-			this.credentialsFinder.findCredentialIdsWithScopeForUser(destinationIds, context.user, [
-				'credential:read',
-			]),
+			this.idsWithScope(ids, context.user, 'credential:update'),
+			this.idsWithScope(ids, context.user, 'credential:read'),
 		]);
 
 		for (const packageCredential of requested) {
-			const { id, name } = packageCredential;
-			const destination = destinations.get(id);
-			if (!destination) {
-				selected.missing.push(id);
-				continue;
-			}
-			if (credentialOwnerProjectId(destination) !== context.projectId) {
-				selected.ownedElsewhere.push({ id, name: destination.name });
-				continue;
-			}
-			// A plain write replaces the expressions only. The stored settings stay: the package settings
-			// are written only with the `overwrite` decision (LIGO-1591). The stored values belong to the
-			// stored type, so a package of another type adds no expressions.
-			const expressions =
-				packageCredential.data === undefined || packageCredential.type !== destination.type
-					? undefined
-					: keepExpressionValues(packageCredential.data);
-			if (!readable.has(id)) {
-				// Apply decrypts and rewrites a selected credential, so the user needs both scopes. The
-				// issue carries the package name: the stored name of a credential the user cannot read
-				// stays hidden.
-				forbidden.push({ sourceId: id, targetId: id, targetName: name, usedBy: [] });
-				continue;
-			}
-			if (!updatable.has(id)) {
-				// The comparison reads the stored values, so a credential that the user cannot update is
-				// not read. The name and the description are plain values. Expressions cannot be compared
-				// without a read, so a package that carries one blocks.
-				const plainDiffers =
-					destination.name !== name ||
-					(packageCredential.description !== undefined &&
-						(destination.description ?? null) !== packageCredential.description);
-				if (plainDiffers || (expressions !== undefined && Object.keys(expressions).length > 0)) {
-					forbidden.push({ sourceId: id, targetId: id, targetName: destination.name, usedBy: [] });
-				} else {
-					selected.unchanged.push({ id, name });
-				}
-				continue;
-			}
-			const differs = credentialDiffers(
-				{
-					name: destination.name,
-					description: destination.description,
-					data: await this.readStoredData(destination),
-				},
-				{ ...packageCredential, data: expressions },
+			const outcome = await this.classifySelected(
+				context.projectId,
+				packageCredential,
+				destinations.get(packageCredential.id),
+				{ updatable, readable },
 			);
-			if (!differs) {
-				selected.unchanged.push({ id, name });
-				continue;
+			switch (outcome.bucket) {
+				case 'missing':
+					selected.missing.push(outcome.id);
+					break;
+				case 'forbidden':
+					forbidden.push(outcome.match);
+					break;
+				case 'ownedElsewhere':
+				case 'unchanged':
+					selected[outcome.bucket].push(outcome.entry);
+					break;
+				case 'updates':
+					selected.updates.push(outcome.update);
+					break;
 			}
-			selected.updates.push({
+		}
+		return { selected, forbidden };
+	}
+
+	/** The destination credentials by id. An id that is not on this instance has no entry. */
+	private async findDestinations(ids: string[]): Promise<Map<string, CredentialsEntity>> {
+		const found = await Promise.all(
+			ids.map(
+				async (id) =>
+					[id, await this.credentialsFinder.findById(id, { includeSharedProject: true })] as const,
+			),
+		);
+		return new Map(
+			found.filter((entry): entry is [string, CredentialsEntity] => entry[1] !== null),
+		);
+	}
+
+	private async idsWithScope(
+		ids: string[],
+		user: User,
+		scope: 'credential:read' | 'credential:update',
+	): Promise<Set<string>> {
+		return await this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, user, [scope]);
+	}
+
+	/** Decides what Apply does with one selected credential. The first rule that fits wins. */
+	private async classifySelected(
+		projectId: string,
+		packageCredential: SerializedCredential,
+		destination: CredentialsEntity | undefined,
+		scopes: { updatable: Set<string>; readable: Set<string> },
+	): Promise<SelectedOutcome> {
+		const { id, name } = packageCredential;
+		if (!destination) return { bucket: 'missing', id };
+		if (credentialOwnerProjectId(destination) !== projectId) {
+			return { bucket: 'ownedElsewhere', entry: { id, name: destination.name } };
+		}
+
+		if (!scopes.readable.has(id)) {
+			// Apply decrypts and rewrites a selected credential, so the user needs both scopes. The
+			// issue carries the package name: the stored name of a credential the user cannot read
+			// stays hidden.
+			return { bucket: 'forbidden', match: selectedMatch(id, name) };
+		}
+
+		const expressions = selectedExpressions(packageCredential, destination);
+		if (!scopes.updatable.has(id)) {
+			return classifyWithoutUpdateScope(packageCredential, destination, expressions);
+		}
+
+		const differs = credentialDiffers(
+			{
+				name: destination.name,
+				description: destination.description,
+				data: await this.readStoredData(destination),
+			},
+			{ ...packageCredential, data: expressions },
+		);
+		if (!differs) return { bucket: 'unchanged', entry: { id, name } };
+
+		return {
+			bucket: 'updates',
+			update: {
 				sourceId: id,
 				targetId: id,
 				targetName: destination.name,
 				targetType: destination.type,
-				ownerProjectId: context.projectId,
+				ownerProjectId: projectId,
 				name,
 				usedBy: [],
 				...(expressions !== undefined ? { data: expressions } : {}),
 				...(packageCredential.description !== undefined
 					? { description: packageCredential.description }
 					: {}),
-			});
-		}
-		return { selected, forbidden };
+			},
+		};
 	}
 
 	/**
@@ -220,16 +235,55 @@ export class CredentialImporter {
 		request: CredentialBindingRequest,
 		resolution: CredentialResolution,
 	): Promise<Pick<CredentialImportPlan, 'candidates' | 'updates' | 'forbidden'>> {
+		const inScope = await this.findMatchesInUpdateScope(request, resolution);
+
+		// Matching needs only use access. The comparison reads the stored secret, so a match in
+		// scope that the user cannot update blocks without being read.
+		const updatableIds =
+			inScope.length > 0
+				? await this.idsWithScope(
+						[...new Set(inScope.map(({ match }) => match.targetId))],
+						user,
+						'credential:update',
+					)
+				: new Set<string>();
+		const candidates: CredentialUpdateCandidate[] = [];
+		const updates: CredentialUpdateCandidate[] = [];
+		const forbidden: CredentialMatch[] = [];
+
+		for (const entry of inScope) {
+			if (!updatableIds.has(entry.match.targetId)) {
+				forbidden.push(entry.match);
+				continue;
+			}
+
+			const candidate = toUpdateCandidate(entry);
+			candidates.push(candidate);
+
+			const differs = credentialDiffers(
+				{
+					name: entry.destination.name,
+					description: entry.destination.description,
+					data: await this.readStoredData(entry.destination),
+				},
+				entry.packageCredential,
+			);
+			if (differs) updates.push(candidate);
+		}
+
+		return { candidates, updates, forbidden };
+	}
+
+	/** The matches that have a package file and that the update scope allows to change. */
+	private async findMatchesInUpdateScope(
+		request: CredentialBindingRequest,
+		resolution: CredentialResolution,
+	): Promise<MatchInUpdateScope[]> {
 		const requirementsById = new Map(
 			(request.requirements ?? []).map((requirement) => [requirement.id, requirement]),
 		);
 		const destinations = new Map<string, CredentialsEntity | null>();
-		const inScope: Array<{
-			match: CredentialMatch;
-			packageCredential: SerializedCredential;
-			destination: CredentialsEntity;
-			ownerProjectId: string;
-		}> = [];
+		const inScope: MatchInUpdateScope[] = [];
 
 		for (const [sourceId, targetId] of resolution.successes) {
 			// No file means the exporting user could not read the credential: bind only.
@@ -259,51 +313,7 @@ export class CredentialImporter {
 				ownerProjectId,
 			});
 		}
-
-		// Matching needs only use access. The comparison reads the stored secret, so a match in
-		// scope that the user cannot update blocks without being read.
-		const updatableIds =
-			inScope.length > 0
-				? await this.credentialsFinder.findCredentialIdsWithScopeForUser(
-						[...new Set(inScope.map(({ match }) => match.targetId))],
-						user,
-						['credential:update'],
-					)
-				: new Set<string>();
-		const candidates: CredentialUpdateCandidate[] = [];
-		const updates: CredentialUpdateCandidate[] = [];
-		const forbidden: CredentialMatch[] = [];
-
-		for (const { match, packageCredential, destination, ownerProjectId } of inScope) {
-			if (!updatableIds.has(match.targetId)) {
-				forbidden.push(match);
-				continue;
-			}
-
-			const candidate: CredentialUpdateCandidate = {
-				...match,
-				targetType: destination.type,
-				ownerProjectId,
-				name: packageCredential.name,
-				...(packageCredential.data !== undefined ? { data: packageCredential.data } : {}),
-				...(packageCredential.description !== undefined
-					? { description: packageCredential.description }
-					: {}),
-			};
-			candidates.push(candidate);
-
-			const differs = credentialDiffers(
-				{
-					name: destination.name,
-					description: destination.description,
-					data: await this.readStoredData(destination),
-				},
-				packageCredential,
-			);
-			if (differs) updates.push(candidate);
-		}
-
-		return { candidates, updates, forbidden };
+		return inScope;
 	}
 
 	/**
@@ -379,7 +389,6 @@ export class CredentialImporter {
 		const packageData = credentialMissingModeUsesPackageData(request.missingMode)
 			? packageDataBySourceId(request.requirements)
 			: new Map<string, ICredentialDataDecryptedObject>();
-
 		const packageDescriptions = new Map(
 			(request.requirements ?? [])
 				.filter(({ packageDescription }) => packageDescription !== undefined)
@@ -387,41 +396,53 @@ export class CredentialImporter {
 		);
 
 		for (const credential of credentialsToStub(request.missingMode, resolution)) {
-			const { sourceId, type, name } = credential;
-			const targetId = resolution.stubIds.get(sourceId);
-			if (type === undefined || targetId === undefined) {
-				throw new UnexpectedError(
-					`Cannot create stub for credential "${sourceId}": incomplete credential plan`,
-				);
-			}
-
+			const { sourceId } = credential;
 			const data = packageData.get(sourceId);
-			const stubCredential = await this.credentialsService.createStubCredential(
-				{
-					id: targetId,
-					name: name ?? sourceId,
-					type,
-					projectId: context.projectId,
-					...(data !== undefined ? { data } : {}),
-					...(packageDescriptions.has(sourceId)
-						? { description: packageDescriptions.get(sourceId) }
-						: {}),
-				},
-				context.user,
-			);
+			const stubId = await this.createStub(context, resolution, credential, {
+				data,
+				description: packageDescriptions.get(sourceId),
+			});
 
-			bindings.set(sourceId, stubCredential.id);
+			bindings.set(sourceId, stubId);
 			if (data === undefined) {
 				stubbed.push(sourceId);
+			} else if (request.requirements?.find(({ id }) => id === sourceId)?.packageDataIsComplete) {
+				seeded.push(sourceId);
 			} else {
-				(request.requirements?.find(({ id }) => id === sourceId)?.packageDataIsComplete
-					? seeded
-					: incomplete
-				).push(sourceId);
+				incomplete.push(sourceId);
 			}
 		}
 
 		return { bindings, matched, stubbed, seeded, incomplete };
+	}
+
+	private async createStub(
+		context: ImportContext,
+		resolution: CredentialImportPlan,
+		{ sourceId, type, name }: CredentialResolutionFailure,
+		{
+			data,
+			description,
+		}: { data: ICredentialDataDecryptedObject | undefined; description: string | null | undefined },
+	): Promise<string> {
+		const targetId = resolution.stubIds.get(sourceId);
+		if (type === undefined || targetId === undefined) {
+			throw new UnexpectedError(
+				`Cannot create stub for credential "${sourceId}": incomplete credential plan`,
+			);
+		}
+		const stub = await this.credentialsService.createStubCredential(
+			{
+				id: targetId,
+				name: name ?? sourceId,
+				type,
+				projectId: context.projectId,
+				...(data !== undefined ? { data } : {}),
+				...(description !== undefined ? { description } : {}),
+			},
+			context.user,
+		);
+		return stub.id;
 	}
 
 	/**
@@ -592,6 +613,77 @@ export class CredentialImporter {
 			);
 		}
 	}
+}
+
+type SelectedOutcome =
+	| { bucket: 'missing'; id: string }
+	| { bucket: 'forbidden'; match: CredentialMatch }
+	| { bucket: 'ownedElsewhere' | 'unchanged'; entry: { id: string; name: string } }
+	| { bucket: 'updates'; update: CredentialUpdateCandidate };
+
+interface MatchInUpdateScope {
+	match: CredentialMatch;
+	packageCredential: SerializedCredential;
+	destination: CredentialsEntity;
+	ownerProjectId: string;
+}
+
+/** A selected credential has no workflow that uses it, so its match has no consumers. */
+function selectedMatch(id: string, targetName: string): CredentialMatch {
+	return { sourceId: id, targetId: id, targetName, usedBy: [] };
+}
+
+/**
+ * The expressions that a plain write adds. The stored settings stay: the package settings are
+ * written only with the `overwrite` decision (LIGO-1591). The stored values belong to the stored
+ * type, so a package of another type adds none.
+ */
+function selectedExpressions(
+	packageCredential: SerializedCredential,
+	destination: CredentialsEntity,
+): ICredentialDataDecryptedObject | undefined {
+	if (packageCredential.data === undefined || packageCredential.type !== destination.type) {
+		return undefined;
+	}
+	return keepExpressionValues(packageCredential.data);
+}
+
+/**
+ * A credential that the user can read but not update. The comparison reads the stored values,
+ * so it is not read. The name and the description are plain values. Expressions cannot be
+ * compared without a read, so a package that carries one blocks.
+ */
+function classifyWithoutUpdateScope(
+	packageCredential: SerializedCredential,
+	destination: CredentialsEntity,
+	expressions: ICredentialDataDecryptedObject | undefined,
+): SelectedOutcome {
+	const { id, name, description } = packageCredential;
+	const plainDiffers =
+		destination.name !== name ||
+		(description !== undefined && (destination.description ?? null) !== description);
+	const carriesExpressions = expressions !== undefined && Object.keys(expressions).length > 0;
+	return plainDiffers || carriesExpressions
+		? { bucket: 'forbidden', match: selectedMatch(id, destination.name) }
+		: { bucket: 'unchanged', entry: { id, name } };
+}
+
+function toUpdateCandidate({
+	match,
+	packageCredential,
+	destination,
+	ownerProjectId,
+}: MatchInUpdateScope): CredentialUpdateCandidate {
+	return {
+		...match,
+		targetType: destination.type,
+		ownerProjectId,
+		name: packageCredential.name,
+		...(packageCredential.data !== undefined ? { data: packageCredential.data } : {}),
+		...(packageCredential.description !== undefined
+			? { description: packageCredential.description }
+			: {}),
+	};
 }
 
 function credentialNotFound(update: CredentialUpdateCandidate): NotFoundError {
