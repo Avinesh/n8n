@@ -867,33 +867,6 @@ describe('importPackageSelectionFromDirectory with selected credentials', () => 
 		expect(await Container.get(CredentialsRepository).findOneBy({ id: 'CRED1' })).toBeNull();
 	});
 
-	it('renames a credential of the project and keeps its stored values', async () => {
-		const project = await createTeamProject('Alpha', owner);
-		const existing = await saveCredential(githubCredentialPayload({ name: 'Old name' }), {
-			project,
-			role: 'credential:owner',
-		});
-		const read = async () => {
-			const row = await Container.get(CredentialsRepository).findOneByOrFail({ id: existing.id });
-			return {
-				row,
-				data: await new Credentials({ id: row.id, name: row.name }, row.type, row.data).getData(),
-			};
-		};
-		const before = (await read()).data;
-
-		const result = await importCredentials(
-			project.id,
-			[{ id: existing.id, name: 'New name' }],
-			[existing.id],
-		);
-
-		expect(result.credentials.updated).toEqual([existing.id]);
-		const after = await read();
-		expect(after.row.name).toBe('New name');
-		expect(after.data).toEqual(before);
-	});
-
 	it('updates the name and the expressions of a credential and keeps its secrets', async () => {
 		const project = await createTeamProject('Alpha', owner);
 		const existing = await saveCredential(

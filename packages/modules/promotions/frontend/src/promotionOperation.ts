@@ -61,6 +61,7 @@ export type Blocker = {
 export const isBlocking = ({ kind }: Blocker) => kind !== 'destructive' && kind !== 'warning';
 
 const workflowKey = (id: string) => `workflow:${id}`;
+const credentialKey = (id: string) => `credential:${id}`;
 
 // The same keys as the preview rows.
 function variableKey(name: string, scope: PromotionVariableScope) {
@@ -90,13 +91,10 @@ export function scopeCheck(check: ApplyCheckResult, graph: SelectionGraph): Appl
 	return {
 		...check,
 		// A selected credential that no workflow uses blocks its own row.
-		missingBindings: check.missingBindings.flatMap((binding) =>
-			binding.kind === 'credential' && binding.consumers.length === 0
-				? graph.resources.has(`credential:${binding.sourceId}`)
-					? [binding]
-					: []
-				: scope([binding]),
-		),
+		missingBindings: check.missingBindings.flatMap((binding) => {
+			if (binding.kind !== 'credential' || binding.consumers.length > 0) return scope([binding]);
+			return graph.resources.has(credentialKey(binding.sourceId)) ? [binding] : [];
+		}),
 		accessRequirements: scope(check.accessRequirements),
 		conflicts: check.conflicts.flatMap((conflict): PromotionBindingConflict[] => {
 			if ('consumers' in conflict) return scope([conflict]);
@@ -128,7 +126,7 @@ export function listBlockers(
 	for (const binding of missingBindings) {
 		const resourceKey =
 			binding.kind === 'credential'
-				? `credential:${binding.sourceId}`
+				? credentialKey(binding.sourceId)
 				: variableKey(binding.name, binding.scope);
 		blockers.push({
 			kind: 'missing',

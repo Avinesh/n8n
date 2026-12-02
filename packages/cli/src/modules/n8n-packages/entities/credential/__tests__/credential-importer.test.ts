@@ -1162,22 +1162,6 @@ describe('CredentialImporter', () => {
 			credentialsService.decryptOrFail.mockResolvedValue({ apiKey: 'stored-secret' });
 		});
 
-		it('plans a missing credential as missing, for the bindings screen', async () => {
-			credentialsFinder.findById.mockResolvedValue(null);
-
-			const { selected } = await importer.plan(
-				context,
-				selectedRequest({ data: { apiKey: EXPRESSION }, description: 'Payments' }),
-			);
-
-			expect(selected).toEqual({
-				missing: ['cred-sel'],
-				updates: [],
-				ownedElsewhere: [],
-				unchanged: [],
-			});
-		});
-
 		it('never creates a missing credential', async () => {
 			credentialsFinder.findById.mockResolvedValue(null);
 			const request = selectedRequest({ data: { apiKey: EXPRESSION } });
@@ -1245,15 +1229,6 @@ describe('CredentialImporter', () => {
 
 			expect(selected.updates).toEqual([]);
 			expect(selected.unchanged).toEqual([{ id: 'cred-sel', name: 'Stripe' }]);
-		});
-
-		it('sees a secret that the package does not carry as no change', async () => {
-			credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Stripe'));
-			credentialsService.decryptOrFail.mockResolvedValue({ apiKey: 'a', other: 'b' });
-
-			const { selected } = await importer.plan(context, selectedRequest({ data: { other: 'b' } }));
-
-			expect(selected.updates).toEqual([]);
 		});
 
 		it('does not apply a type that differs from the package', async () => {

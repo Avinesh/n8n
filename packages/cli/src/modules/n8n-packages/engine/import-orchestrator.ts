@@ -726,14 +726,11 @@ export class ImportOrchestrator {
 			// A credential that a workflow requires already blocks as that requirement.
 			...credentialPlan.selected.missing
 				.filter((sourceId) => !credentialRequest.requirements?.some(({ id }) => id === sourceId))
-				.map(
-					(sourceId): BlockingIssue => ({
-						type: 'credential-unresolved',
-						kind: 'not_found',
-						reason: 'not-on-instance',
-						sourceId,
-						usedBy: [],
-					}),
+				.map((sourceId) =>
+					toCredentialBlockingIssue(
+						{ kind: 'not_found', reason: 'not-on-instance', sourceId },
+						credentialRequest,
+					),
 				),
 			...this.variableImporter.blockingFailures(variableRequest, variablePlan).map(
 				(failure): BlockingIssue => ({

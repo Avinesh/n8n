@@ -137,9 +137,8 @@ export class CredentialImporter {
 			['credential:update'],
 		);
 
-		for (const requestedCredential of requested) {
-			const { id, name } = requestedCredential;
-			const packageCredential = requestedCredential;
+		for (const packageCredential of requested) {
+			const { id, name } = packageCredential;
 			const destination = destinations.get(id);
 			if (!destination) {
 				selected.missing.push(id);
@@ -347,10 +346,10 @@ export class CredentialImporter {
 		request: CredentialBindingRequest,
 		plan: CredentialImportPlan,
 	): Promise<void> {
-		for (const [, [update]] of plannedCredentialUpdates(request.conflictPolicy, [plan])) {
-			await this.prepareUpdate(context.user, update);
-		}
-		for (const update of plan.selected.updates) {
+		const planned = [...plannedCredentialUpdates(request.conflictPolicy, [plan])].map(
+			([, [update]]) => update,
+		);
+		for (const update of [...planned, ...plan.selected.updates]) {
 			await this.prepareUpdate(context.user, update);
 		}
 	}
