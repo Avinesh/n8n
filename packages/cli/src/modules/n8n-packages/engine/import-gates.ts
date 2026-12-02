@@ -173,8 +173,9 @@ export function requiredSharedSkillScopes(
 }
 
 /**
- * Plan-derived: requires the scope only when the import writes a matched credential. `fail`
- * never writes, so it needs no scope.
+ * Plan-derived: requires the scope only when the import writes a credential. `fail` never
+ * writes a matched credential, so it needs no scope for one. A selected credential update writes
+ * under every policy, so it always needs the scope.
  */
 export function assertCredentialUpdatesAllowed(
 	apiKeyScopes: string[] | undefined,

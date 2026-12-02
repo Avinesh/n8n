@@ -131,11 +131,15 @@ export class CredentialImporter {
 				)
 			).filter((entry): entry is [string, CredentialsEntity] => entry[1] !== null),
 		);
-		const updatable = await this.credentialsFinder.findCredentialIdsWithScopeForUser(
-			[...destinations.keys()],
-			context.user,
-			['credential:update'],
-		);
+		const destinationIds = [...destinations.keys()];
+		const [updatable, readable] = await Promise.all([
+			this.credentialsFinder.findCredentialIdsWithScopeForUser(destinationIds, context.user, [
+				'credential:update',
+			]),
+			this.credentialsFinder.findCredentialIdsWithScopeForUser(destinationIds, context.user, [
+				'credential:read',
+			]),
+		]);
 
 		for (const packageCredential of requested) {
 			const { id, name } = packageCredential;
@@ -155,6 +159,13 @@ export class CredentialImporter {
 				packageCredential.data === undefined || packageCredential.type !== destination.type
 					? undefined
 					: keepExpressionValues(packageCredential.data);
+			if (!readable.has(id)) {
+				// Apply decrypts and rewrites a selected credential, so the user needs both scopes. The
+				// issue carries the package name: the stored name of a credential the user cannot read
+				// stays hidden.
+				forbidden.push({ sourceId: id, targetId: id, targetName: name, usedBy: [] });
+				continue;
+			}
 			if (!updatable.has(id)) {
 				// The comparison reads the stored values, so a credential that the user cannot update is
 				// not read. The name and the description are plain values. Expressions cannot be compared

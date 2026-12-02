@@ -1157,6 +1157,12 @@ describe('CredentialImporter', () => {
 				...overrides,
 			});
 
+		const denyScope = (denied: string) => {
+			credentialsFinder.findCredentialIdsWithScopeForUser.mockImplementation(
+				async (ids, _user, scopes) => new Set(scopes.includes(denied as never) ? [] : ids),
+			);
+		};
+
 		beforeEach(() => {
 			credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set(['cred-sel']));
 			credentialsService.decryptOrFail.mockResolvedValue({ apiKey: 'stored-secret' });
@@ -1305,9 +1311,23 @@ describe('CredentialImporter', () => {
 			});
 		});
 
+		it('blocks a credential that the user cannot read, with the package name and no decrypt', async () => {
+			credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Hidden name'));
+			denyScope('credential:read');
+
+			const { selected, forbidden } = await importer.plan(context, selectedRequest());
+
+			expect(selected.updates).toEqual([]);
+			expect(selected.unchanged).toEqual([]);
+			expect(forbidden).toEqual([
+				{ sourceId: 'cred-sel', targetId: 'cred-sel', targetName: 'Stripe', usedBy: [] },
+			]);
+			expect(credentialsService.decryptOrFail).not.toHaveBeenCalled();
+		});
+
 		it('blocks a rename that the user cannot update, and does not read the stored values', async () => {
 			credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Old name'));
-			credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
+			denyScope('credential:update');
 
 			const { selected, forbidden } = await importer.plan(context, selectedRequest());
 
@@ -1320,7 +1340,7 @@ describe('CredentialImporter', () => {
 
 		describe('when the user cannot update the credential', () => {
 			beforeEach(() => {
-				credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
+				denyScope('credential:update');
 			});
 
 			it.each([
