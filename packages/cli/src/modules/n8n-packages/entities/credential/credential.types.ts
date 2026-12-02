@@ -100,9 +100,9 @@ export interface CredentialUpdateCandidate extends CredentialMatch {
 
 /**
  * What a selection does with a credential that no workflow requires. A selected credential of the
- * project gets the name, the description, the expression values and the plain values that decide
- * which fields show. A package never carries a secret, and a merge keeps the stored ones. The
- * import never creates a selected credential.
+ * project gets the name, the description and the expression values. A package never carries a
+ * secret, and a merge keeps the stored secrets and settings. The import never creates a selected
+ * credential.
  */
 export interface SelectedCredentialPlan {
 	/**
@@ -111,8 +111,8 @@ export interface SelectedCredentialPlan {
 	 */
 	missing: string[];
 	/**
-	 * Credentials of the project that the package changes. The stored type stays, and the package
-	 * payload merges into the stored values.
+	 * Credentials of the project that the package changes. The stored type stays. The name, the
+	 * description and the expression values merge into the stored values.
 	 */
 	updates: CredentialUpdateCandidate[];
 	/** Credentials that another project owns. They stay as they are. */

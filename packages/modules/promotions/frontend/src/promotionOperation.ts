@@ -133,7 +133,8 @@ export function listBlockers(
 		blockers.push({
 			kind: 'missing',
 			resourceKey,
-			// Without a consumer, the binding stops its own row from being applied.
+			// Without a consumer, the binding stops its own row from being applied. The key goes into
+			// `blocked`, which the submit reads. The labels do not count it as a workflow.
 			workflowKeys: binding.consumers.length > 0 ? consumerKeys(binding.consumers) : [resourceKey],
 		});
 	}

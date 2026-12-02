@@ -71,7 +71,8 @@ export function plannedChanges(plan: PackageImportPlan): Map<string, PlannedChan
 			});
 		}
 		const { selected } = scope.credentialPlan;
-		// The user creates it from the bindings screen, and the next Apply sees it as unchanged.
+		// Apply creates nothing and blocks on it. `added` keeps it listed as missing here: the user
+		// creates it from the bindings screen first. The next Apply then compares it like any other.
 		for (const sourceId of selected.missing) {
 			changes.set(resourceKey('credential', sourceId), { change: 'added' });
 		}

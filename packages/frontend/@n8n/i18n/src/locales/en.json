@@ -12294,6 +12294,7 @@
 	"promotions.preview.marker.movedOut": "This workflow moved to {project} on this instance. Promote can't move a workflow between projects. Move it back, then promote again.",
 	"promotions.preview.marker.movedIn": "The branch holds this workflow in {project}. Promote can't move a workflow between projects. Move it back to {project}, then promote again.",
 	"promotions.preview.marker.movedFolder": "The branch and this instance hold this folder in different projects. Apply can't move folders between projects. The Blockers tab shows how to fix it.",
+	"promotions.preview.marker.missingCredentialUnused": "This credential isn't on this instance. Add it to resolve the blocker.",
 	"promotions.preview.marker.missingCredential": "This credential isn't on this instance, and {count} workflow depends on it. Add it to resolve the blocker. | This credential isn't on this instance, and {count} workflows depend on it. Add it to resolve the blocker.",
 	"promotions.preview.marker.missingVariable": "This variable isn't on this instance, and {count} workflow depends on it. Add it to resolve the blocker. | This variable isn't on this instance, and {count} workflows depend on it. Add it to resolve the blocker.",
 	"promotions.preview.marker.access": "This credential exists, but {count} workflow that depends on it can't use it. Ask an admin to share it with this project. | This credential exists, but {count} workflows that depend on it can't use it. Ask an admin to share it with this project.",

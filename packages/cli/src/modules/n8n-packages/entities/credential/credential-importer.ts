@@ -100,9 +100,9 @@ export class CredentialImporter {
 	/**
 	 * Plans the credentials that a selection names and no workflow requires. One that the project
 	 * owns is updated with the name, the description and the expression values of the package. The
-	 * stored secrets and settings stay. A missing credential is not created: the user creates it from the bindings screen. A
-	 * credential of another project is left as it is. A type that differs from the package is not
-	 * applied: the stored values belong to the stored type.
+	 * stored secrets and settings stay. A missing credential is not created: the user creates it
+	 * from the bindings screen. A credential of another project is left as it is. A package of
+	 * another type adds no expressions: the stored values belong to the stored type.
 	 */
 	private async planSelected(
 		context: ImportContext,
@@ -145,28 +145,32 @@ export class CredentialImporter {
 				selected.missing.push(id);
 				continue;
 			}
-			if (
-				credentialOwnerProjectId(destination) !== context.projectId ||
-				destination.usageScope === 'instance'
-			) {
+			if (credentialOwnerProjectId(destination) !== context.projectId) {
 				selected.ownedElsewhere.push({ id, name: destination.name });
 				continue;
 			}
+			// A plain write replaces the expressions only. The stored settings stay: the package settings
+			// are written only with the `overwrite` decision (LIGO-1591). The stored values belong to the
+			// stored type, so a package of another type adds no expressions.
+			const expressions =
+				packageCredential.data === undefined || packageCredential.type !== destination.type
+					? undefined
+					: keepExpressionValues(packageCredential.data);
 			if (!updatable.has(id)) {
 				// The comparison reads the stored values, so a credential that the user cannot update is
-				// not read. A different name blocks. Any other difference is not seen.
-				if (destination.name === name) selected.unchanged.push({ id, name });
-				else {
+				// not read. The name and the description are plain values. Expressions cannot be compared
+				// without a read, so a package that carries one blocks.
+				const plainDiffers =
+					destination.name !== name ||
+					(packageCredential.description !== undefined &&
+						(destination.description ?? null) !== packageCredential.description);
+				if (plainDiffers || (expressions !== undefined && Object.keys(expressions).length > 0)) {
 					forbidden.push({ sourceId: id, targetId: id, targetName: destination.name, usedBy: [] });
+				} else {
+					selected.unchanged.push({ id, name });
 				}
 				continue;
 			}
-			// A plain write replaces the expressions only. The stored settings stay: the package settings
-			// are written only with the `overwrite` decision (LIGO-1591).
-			const expressions =
-				packageCredential.data === undefined
-					? undefined
-					: keepExpressionValues(packageCredential.data);
 			const differs = credentialDiffers(
 				{
 					name: destination.name,

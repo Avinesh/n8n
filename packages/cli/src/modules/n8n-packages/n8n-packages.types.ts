@@ -348,7 +348,7 @@ export interface ImportSelection {
 	selectedFolderIds?: string[];
 	/**
 	 * Source credential IDs from the selected project. Promotion-only. A credential that the project
-	 * owns gets the package payload merged into its stored values, so its secrets stay. A missing
+	 * owns gets the package name, description and expression values, so its secrets and settings stay. A missing
 	 * one blocks the import and is never created. A credential that another project owns is left as
 	 * it is.
 	 */

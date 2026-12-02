@@ -3,7 +3,7 @@ import type { Scope } from '@n8n/permissions';
 
 import { ForbiddenError } from '@n8n/errors';
 
-import { plannedCredentialUpdates } from '../entities/credential/credential-conflict-policy';
+import { plannedCredentialSaves } from '../entities/credential/credential-conflict-policy';
 import type { CredentialImportPlan } from '../entities/credential/credential.types';
 import type { DataTableImportPlan } from '../entities/data-table/data-table.types';
 import type { FolderImportPlan } from '../entities/folder/folder-import.types';
@@ -181,11 +181,8 @@ export function assertCredentialUpdatesAllowed(
 	policy: CredentialConflictPolicy,
 	credentialPlans: Array<Pick<CredentialImportPlan, 'updates' | 'selected'>>,
 ): void {
-	// A selected update writes under every policy, so it needs the scope too.
-	if (
-		plannedCredentialUpdates(policy, credentialPlans).size > 0 ||
-		credentialPlans.some(({ selected }) => selected.updates.length > 0)
-	) {
+	// A selected update writes under every policy, so `plannedCredentialSaves` counts it too.
+	if (plannedCredentialSaves(policy, credentialPlans).size > 0) {
 		assertPackageImportApiKeyScopes(apiKeyScopes, ['credential:update']);
 	}
 }
