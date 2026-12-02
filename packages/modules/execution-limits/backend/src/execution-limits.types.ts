@@ -2,6 +2,12 @@ import type { ExecutionLimitPeriodUnit, ExecutionLimitSettings } from '@n8n/api-
 
 import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
 
+/** The execution limit of one project, as stored. */
+export type ProjectLimit = {
+	projectId: string;
+	maxExecutions: number;
+};
+
 /** The limits of a policy. A `null` maximum means no execution limit. */
 export type PolicyLimits = {
 	periodUnit: ExecutionLimitPeriodUnit;
@@ -45,7 +51,7 @@ export type ApplicableLimits = {
 
 export type ExecutionLimitField = keyof Pick<
 	ExecutionLimitSettings,
-	'periodUnit' | 'instanceMaxExecutions'
+	'periodUnit' | 'instanceMaxExecutions' | 'defaultProjectMaxExecutions'
 >;
 
 export type ExecutionLimitChange = {

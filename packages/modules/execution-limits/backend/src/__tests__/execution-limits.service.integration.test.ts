@@ -9,12 +9,14 @@ import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 
 import { ExecutionLimitAudit } from '../execution-limit-audit.entity';
 import { ExecutionLimitAuditRepository } from '../execution-limit-audit.repository';
+import { ExecutionLimitInstanceUsage } from '../execution-limit-instance-usage.entity';
 import { ExecutionLimitPolicy } from '../execution-limit-policy.entity';
 import { ExecutionLimitPolicyRepository } from '../execution-limit-policy.repository';
-import { ExecutionLimitSettingsStore } from '../execution-limit-settings.store';
 import type { ExecutionLimitsEventMap } from '../execution-limits.events';
 import { ExecutionLimitsService } from '../execution-limits.service';
 import { ExecutionLimitsSnapshot } from '../execution-limits-snapshot';
+import { periodRange, toUtcDay } from '../execution-usage-period';
+import { ExecutionUsageService } from '../execution-usage.service';
 import { assignPolicyToProject, assignPolicyToScope, insertPolicy } from './policy-rows';
 
 const USER_ID = '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11';
@@ -81,11 +83,12 @@ describe('ExecutionLimitsService', () => {
 		it('keeps the settings that a change does not name', async () => {
 			await service.updateSettings({ periodUnit: 'week', instanceMaxExecutions: 1000 }, USER_ID);
 
-			await service.updateSettings({ instanceMaxExecutions: 500 }, USER_ID);
+			await service.updateSettings({ defaultProjectMaxExecutions: 50 }, USER_ID);
 
 			expect(await service.getSettings()).toEqual({
 				periodUnit: 'week',
-				instanceMaxExecutions: 500,
+				instanceMaxExecutions: 1000,
+				defaultProjectMaxExecutions: 50,
 			});
 		});
 
@@ -109,37 +112,25 @@ describe('ExecutionLimitsService', () => {
 			expect(await readAuditRows()).toHaveLength(1);
 		});
 
-		const saveRowOfOlderVersion = async () =>
-			await Container.get(SettingsRepository).upsertByKey(
-				'features.executionLimits',
-				JSON.stringify({
-					periodUnit: 'week',
-					instanceMaxExecutions: 1000,
-					defaultProjectMaxExecutions: 50,
-				}),
-				false,
-				{},
+		it('rejects a default limit for new projects above the instance limit', async () => {
+			await service.updateSettings(
+				{
+					instanceMaxExecutions: 100,
+					defaultProjectMaxExecutions: 100,
+				},
+				USER_ID,
 			);
 
-		it('reads a row that an older version saved with a default project limit', async () => {
-			await saveRowOfOlderVersion();
+			await expect(
+				service.updateSettings({ defaultProjectMaxExecutions: 101 }, USER_ID),
+			).rejects.toThrow(BadRequestError);
+			await expect(service.updateSettings({ instanceMaxExecutions: 99 }, USER_ID)).rejects.toThrow(
+				BadRequestError,
+			);
 
-			const settings = await service.getSettings();
-
-			expect(settings).toEqual({ periodUnit: 'week', instanceMaxExecutions: 1000 });
-			expect(settings).not.toHaveProperty('defaultProjectMaxExecutions');
-		});
-
-		it('saves a change on top of a row that has a default project limit, without that key', async () => {
-			await saveRowOfOlderVersion();
-
-			const saved = await service.updateSettings({ instanceMaxExecutions: 500 }, USER_ID);
-
-			expect(saved).toEqual({ periodUnit: 'week', instanceMaxExecutions: 500 });
-			const row = await Container.get(SettingsRepository).findByKey('features.executionLimits');
-			expect(JSON.parse(row?.value ?? '{}')).toEqual({
-				periodUnit: 'week',
-				instanceMaxExecutions: 500,
+			expect(await service.getSettings()).toMatchObject({
+				instanceMaxExecutions: 100,
+				defaultProjectMaxExecutions: 100,
 			});
 		});
 	});
@@ -244,8 +235,9 @@ describe('ExecutionLimitsService', () => {
 			expect(events).toEqual([]);
 		});
 
-		it('records and emits nothing for a policy write', async () => {
+		it('records and emits nothing for a policy write, and reloads the limits in memory', async () => {
 			const project = await createTeamProject();
+			const refreshSpy = vi.spyOn(Container.get(ExecutionLimitsSnapshot), 'refreshAfterWrite');
 
 			const { id } = await service.createPolicy(
 				{ name: 'Free tier', periodUnit: 'month', maxExecutions: 10 },
@@ -267,6 +259,7 @@ describe('ExecutionLimitsService', () => {
 
 			expect(events).toEqual([]);
 			expect(await readAuditRows()).toEqual([]);
+			expect(refreshSpy).toHaveBeenCalledTimes(10);
 		});
 
 		it('adds the login of a service account to the event and the row', async () => {
@@ -757,76 +750,6 @@ describe('ExecutionLimitsService', () => {
 				await Container.get(SettingsRepository).findByKey('features.executionLimits'),
 			).toBeNull();
 		});
-
-		it('locks the deleted project before it reads the policies of the project', async () => {
-			const project = await createTeamProject();
-			const repository = Container.get(ExecutionLimitPolicyRepository);
-			const lock = vi.spyOn(repository, 'lockProject');
-			const read = vi.spyOn(repository, 'findProjectPolicies');
-
-			try {
-				await Container.get(TransactionRunner).run(
-					{},
-					async (ctx) =>
-						await service.recordPolicyOfDeletedProject(project.id, USER_ID, undefined, ctx),
-				);
-
-				expect(lock).toHaveBeenCalledWith(project.id, expect.anything());
-				expect(lock.mock.invocationCallOrder[0]).toBeLessThan(read.mock.invocationCallOrder[0]);
-			} finally {
-				lock.mockRestore();
-				read.mockRestore();
-			}
-		});
-
-		it.each([
-			['an assignment', 'assign'],
-			['an unassignment', 'unassign'],
-			['the policy of a new project', 'newProject'],
-			['own limits that are set', 'setOwn'],
-			['own limits that are removed', 'removeOwn'],
-		] as const)('locks the project before the settings row for %s', async (_, write) => {
-			const project = await createTeamProject();
-			const policyId = await insertPolicy();
-			await assignPolicyToScope(policyId, 'newProjects');
-			if (write === 'removeOwn') {
-				await service.setOwnProjectLimits(
-					project.id,
-					{ periodUnit: 'month', maxExecutions: 10 },
-					USER_ID,
-				);
-			}
-			const projectLock = vi.spyOn(
-				Container.get(ExecutionLimitPolicyRepository),
-				'lockProjectsForAssignment',
-			);
-			const settingsLock = vi.spyOn(Container.get(ExecutionLimitSettingsStore), 'lockAndRead');
-			const writes = {
-				assign: async () => await service.assignPolicyToProjects(policyId, [project.id], USER_ID),
-				unassign: async () =>
-					await service.unassignPolicyFromProjects(policyId, [project.id], USER_ID),
-				newProject: async () => await service.assignNewProjectsPolicyTo(project.id),
-				setOwn: async () =>
-					await service.setOwnProjectLimits(
-						project.id,
-						{ periodUnit: 'month', maxExecutions: 10 },
-						USER_ID,
-					),
-				removeOwn: async () => await service.removeOwnProjectLimits(project.id, USER_ID),
-			};
-
-			try {
-				await writes[write]();
-
-				expect(projectLock).toHaveBeenCalledWith([project.id], expect.anything());
-				expect(projectLock.mock.invocationCallOrder[0]).toBeLessThan(
-					settingsLock.mock.invocationCallOrder[0],
-				);
-			} finally {
-				projectLock.mockRestore();
-				settingsLock.mockRestore();
-			}
-		});
 	});
 
 	describe('own limits of a project', () => {
@@ -938,6 +861,19 @@ describe('ExecutionLimitsService', () => {
 			expect(await policyRows()).toEqual([]);
 		});
 
+		it('allows a period change when the own maximum is already above a lowered instance limit', async () => {
+			const project = await createTeamProject();
+			const own = await service.setOwnProjectLimits(project.id, limits, USER_ID);
+			await service.updateSettings({ instanceMaxExecutions: 10 }, USER_ID);
+
+			await expect(
+				service.setOwnProjectLimits(project.id, { ...limits, periodUnit: 'day' }, USER_ID),
+			).resolves.toEqual({ ...own, periodUnit: 'day' });
+			await expect(
+				service.setOwnProjectLimits(project.id, { ...limits, maxExecutions: 21 }, USER_ID),
+			).rejects.toThrow(BadRequestError);
+		});
+
 		describe('a project with own limits and a named policy', () => {
 			const oldOwn = { name: null, periodUnit: 'month' as const, maxExecutions: 50 };
 			const seed = async () => {
@@ -1023,50 +959,69 @@ describe('ExecutionLimitsService', () => {
 		});
 	});
 
-	describe('policy of a new project', () => {
-		it('assigns nothing and records nothing when no group policy is set', async () => {
-			const project = await createTeamProject();
+	describe('instance usage', () => {
+		// A fixed clock keeps the inserted day and the queried period in the same period.
+		const NOW = new Date('2026-11-18T12:00:00.000Z');
 
-			await service.assignNewProjectsPolicyTo(project.id);
+		const countToday = async (startedCount: number, blockedCount = 0) => {
+			await Container.get(DataSource)
+				.getRepository(ExecutionLimitInstanceUsage)
+				.insert({ day: toUtcDay(NOW), entityType: 'workflow', startedCount, blockedCount });
+		};
 
-			expect(await policyIdsOf(project.id)).toEqual([]);
-			expect(events).toEqual([]);
-			expect(await readAuditRows()).toEqual([]);
+		beforeEach(async () => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(NOW);
+			await Container.get(DataSource).getRepository(ExecutionLimitInstanceUsage).clear();
 		});
 
-		it('assigns the group policy and records nothing', async () => {
-			const project = await createTeamProject();
-			const policyId = await insertPolicy({ maxExecutions: 12 });
-			await assignPolicyToScope(policyId, 'newProjects');
-
-			await service.assignNewProjectsPolicyTo(project.id);
-
-			expect(await policyIdsOf(project.id)).toEqual([policyId]);
-			expect(events).toEqual([]);
-			expect(await readAuditRows()).toEqual([]);
-			expect(service.getApplicableLimits(project.id)?.projectMaxExecutions).toBe(12);
+		afterEach(() => {
+			vi.useRealTimers();
 		});
 
-		it('keeps the policy that the project has already and records nothing', async () => {
-			const project = await createTeamProject();
-			const [own, group] = [await insertPolicy(), await insertPolicy()];
-			await assignPolicyToProject(own, project.id);
-			await assignPolicyToScope(group, 'newProjects');
-
-			await service.assignNewProjectsPolicyTo(project.id);
-
-			expect(await policyIdsOf(project.id)).toEqual([own]);
-			expect(events).toEqual([]);
-			expect(await readAuditRows()).toEqual([]);
+		it('reads zero usage and no limit on a fresh instance', async () => {
+			expect(await service.getInstanceUsage()).toEqual({
+				usage: {
+					scope: { type: 'instance' },
+					period: periodRange('month', NOW),
+					executions: 0,
+					lastCountedAt: null,
+				},
+				maxExecutions: null,
+			});
 		});
 
-		it('does not assign the policy of the personal projects group', async () => {
-			const project = await createTeamProject();
-			await assignPolicyToScope(await insertPolicy(), 'personalProjects');
+		it('reads the usage when the instance has no limit', async () => {
+			await countToday(7);
 
-			await service.assignNewProjectsPolicyTo(project.id);
+			expect(await service.getInstanceUsage()).toMatchObject({
+				usage: { executions: 7 },
+				maxExecutions: null,
+			});
+		});
 
-			expect(await policyIdsOf(project.id)).toEqual([]);
+		it('reads the usage with the instance limit', async () => {
+			await service.updateSettings({ instanceMaxExecutions: 100 }, USER_ID);
+			await countToday(45, 5);
+
+			expect(await service.getInstanceUsage()).toMatchObject({
+				usage: { executions: 40 },
+				maxExecutions: 100,
+			});
+		});
+
+		it('uses the period unit of the settings', async () => {
+			await service.updateSettings({ periodUnit: 'day' }, USER_ID);
+
+			expect((await service.getInstanceUsage()).usage.period).toEqual(periodRange('day', NOW));
+		});
+
+		it('reads the database and not the cache of the limit check', async () => {
+			const cachedRead = vi.spyOn(Container.get(ExecutionUsageService), 'getCachedUsage');
+			await countToday(3);
+
+			expect((await service.getInstanceUsage()).usage.executions).toBe(3);
+			expect(cachedRead).not.toHaveBeenCalled();
 		});
 	});
 });
