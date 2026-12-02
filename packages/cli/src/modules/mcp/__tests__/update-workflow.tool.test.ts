@@ -193,7 +193,6 @@ describe('update-workflow MCP tool', () => {
 			getByNames: getByNamesMock,
 		});
 		globalConfig = mockInstance(GlobalConfig, {
-			tags: { disabled: false },
 			executions: { maxTimeout: 3600, timeout: -1 },
 			nodes: { errorTriggerType: ERROR_TRIGGER_NODE_TYPE },
 			workflows: { useWorkflowPublicationService: false },
@@ -615,6 +614,91 @@ describe('update-workflow MCP tool', () => {
 			expect(result.isError).toBeUndefined();
 			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
 			expect('nodeGroups' in saved).toBe(false);
+		});
+	});
+
+	describe('pinned data operations', () => {
+		const buildPinnedWorkflow = () =>
+			Object.assign(buildExistingWorkflow(), {
+				pinData: { A: [{ json: { id: 'a-1' } }] },
+			});
+
+		test('accepts setNodePinData and removeNodePinData through the served schema', () => {
+			const { issues } = validateInput({
+				workflowId: 'wf-1',
+				operations: [
+					{ type: 'setNodePinData', nodeName: 'B', items: [{ json: { id: 'fx-17' } }] },
+					{ type: 'removeNodePinData', nodeName: 'A' },
+				],
+			});
+
+			expect(issues).toBeUndefined();
+		});
+
+		test('saves a new pin next to the existing pins', async () => {
+			findWorkflowMock.mockResolvedValue(buildPinnedWorkflow());
+
+			const result = await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'setNodePinData', nodeName: 'B', items: [{ id: 'fx-17' }] }],
+			});
+
+			expect(result.isError).toBeUndefined();
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect(saved.pinData).toEqual({
+				A: [{ json: { id: 'a-1' } }],
+				B: [{ json: { id: 'fx-17' } }],
+			});
+		});
+
+		test('saves the remaining pins after removeNodePinData', async () => {
+			findWorkflowMock.mockResolvedValue(buildPinnedWorkflow());
+
+			const result = await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'removeNodePinData', nodeName: 'A' }],
+			});
+
+			expect(result.isError).toBeUndefined();
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect(saved.pinData).toEqual({});
+		});
+
+		test('moves the pin to the new name when renameNode runs', async () => {
+			findWorkflowMock.mockResolvedValue(buildPinnedWorkflow());
+
+			const result = await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'renameNode', oldName: 'A', newName: 'A renamed' }],
+			});
+
+			expect(result.isError).toBeUndefined();
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect(saved.pinData).toEqual({ 'A renamed': [{ json: { id: 'a-1' } }] });
+		});
+
+		test('does not attach pinData when no operation touches pins', async () => {
+			findWorkflowMock.mockResolvedValue(buildPinnedWorkflow());
+
+			const result = await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'setNodePosition', nodeName: 'A', position: [50, 50] }],
+			});
+
+			expect(result.isError).toBeUndefined();
+			const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+			expect('pinData' in saved).toBe(false);
+		});
+
+		test('fails without saving when the node does not exist', async () => {
+			const result = (await callHandler({
+				workflowId: 'wf-1',
+				operations: [{ type: 'setNodePinData', nodeName: 'Missing', items: [{ id: 1 }] }],
+			})) as { isError?: boolean; structuredContent: { error?: string } };
+
+			expect(result.isError).toBe(true);
+			expect(result.structuredContent.error).toContain("node 'Missing' not found");
+			expect(updateMock).not.toHaveBeenCalled();
 		});
 	});
 
@@ -2354,7 +2438,6 @@ describe('update-workflow MCP tool', () => {
 			test('honors a custom error trigger type (NODES_ERROR_TRIGGER_TYPE)', async () => {
 				const customType = 'n8n-nodes-base.customErrorTrigger';
 				globalConfig = mockInstance(GlobalConfig, {
-					tags: { disabled: false },
 					executions: { maxTimeout: 3600, timeout: -1 },
 					nodes: { errorTriggerType: customType },
 				});
@@ -2420,7 +2503,6 @@ describe('update-workflow MCP tool', () => {
 
 			test('with publication service enabled, validates the service-published version', async () => {
 				globalConfig = mockInstance(GlobalConfig, {
-					tags: { disabled: false },
 					executions: { maxTimeout: 3600, timeout: -1 },
 					nodes: { errorTriggerType: ERROR_TRIGGER_NODE_TYPE },
 					workflows: { useWorkflowPublicationService: true },
@@ -2460,7 +2542,6 @@ describe('update-workflow MCP tool', () => {
 
 			test('with publication service enabled, ignores a stale activeVersion when the service reports none', async () => {
 				globalConfig = mockInstance(GlobalConfig, {
-					tags: { disabled: false },
 					executions: { maxTimeout: 3600, timeout: -1 },
 					nodes: { errorTriggerType: ERROR_TRIGGER_NODE_TYPE },
 					workflows: { useWorkflowPublicationService: true },
@@ -4495,20 +4576,6 @@ describe('update-workflow MCP tool', () => {
 					['workflow:update'],
 					expect.objectContaining({ includeTags: false }),
 				);
-			});
-
-			test('rejects tag operations when tags are disabled instance-wide', async () => {
-				globalConfig = mockInstance(GlobalConfig, { tags: { disabled: true } });
-
-				const result = await callHandler({
-					workflowId: 'wf-1',
-					operations: [{ type: 'addTags', names: ['anything'] }],
-				});
-
-				expect(result.isError).toBe(true);
-				expect(findOrCreateByNamesMock).not.toHaveBeenCalled();
-				expect(workflowService.update).not.toHaveBeenCalled();
-				expect(findWorkflowMock).not.toHaveBeenCalled();
 			});
 
 			test('without tag:create scope, attaches only existing tags', async () => {

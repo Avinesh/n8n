@@ -21,6 +21,13 @@ describe('isSettingValue', () => {
 		{ displayName: 'Toggle', name: 'toggle', type: 'boolean', default: false },
 		{ displayName: 'Port', name: 'port', type: 'number', default: 1 },
 		{
+			displayName: 'Timeout',
+			name: 'timeout',
+			type: 'number',
+			typeOptions: { minValue: 1, maxValue: 60 },
+			default: 10,
+		},
+		{
 			displayName: 'Mode',
 			name: 'mode',
 			type: 'options',
@@ -59,6 +66,8 @@ describe('isSettingValue', () => {
 		['scopes', []],
 		['port', 5432],
 		['port', 0],
+		['timeout', 1],
+		['timeout', 60],
 	])('accepts %s = %j', (name, value) => {
 		expect(isSettingValue(properties, name, value)).toBe(true);
 	});
@@ -69,6 +78,8 @@ describe('isSettingValue', () => {
 		['port', '5432'],
 		['port', Number.NaN],
 		['port', Number.POSITIVE_INFINITY],
+		['timeout', 0],
+		['timeout', 61],
 		['pin', 1234],
 		['extra', '{}'],
 		['mode', 'not-listed'],

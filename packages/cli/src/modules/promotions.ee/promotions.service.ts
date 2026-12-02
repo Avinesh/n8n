@@ -17,6 +17,7 @@ import {
 	type PromotionMissingProjectListPublicDto,
 	type PromotionPreviewCheck,
 	type PromotionPreview,
+	type PromotionPromoteCheck,
 	type PromotionRunContents,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -47,6 +48,7 @@ import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import { manifestEntrySchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import {
+	CredentialExportPolicy,
 	ExportDependencyPolicy,
 	ExportVersionPolicy,
 	type ImportResult,
@@ -288,7 +290,14 @@ export class PromotionsService {
 		let pushed: PushedPromotion;
 		try {
 			const exportResult = await this.n8nPackagesService.exportPackageToDirectory(
-				instancePromotionExportRequest({ user: actor, projectIds }),
+				instancePromotionExportRequest({
+					user: actor,
+					projectIds,
+					credentialIds: await this.credentialSelection.findSelectableIdsInProjects(
+						actor,
+						projectIds,
+					),
+				}),
 				{ targetDir: stagingFolder },
 			);
 
@@ -346,6 +355,17 @@ export class PromotionsService {
 				promotionRunContents: { projectIds },
 			})),
 		};
+	}
+
+	/**
+	 * What an instance Promote leaves out, read before the Promote. It reads this instance only,
+	 * so it needs no checkout and no lock.
+	 */
+	async checkPromote(environmentId: string, actor: User): Promise<PromotionPromoteCheck> {
+		const input = await this.resolver.resolveForEnvironment(environmentId, 'promote');
+		this.assertInstanceScope(input, 'The Promote check');
+		const projectIds = await this.projectRepository.findTeamProjectIds();
+		return await this.promotePreviewService.buildInstanceCheck(actor, projectIds);
 	}
 
 	/** Records the push, then opens a review for a promotion branch. This does not throw. */
@@ -525,6 +545,7 @@ export class PromotionsService {
 					// block a promote whose sub-workflow the branch already holds.
 					dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
 					versionPolicy: ExportVersionPolicy.Latest,
+					credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
 				},
 				{ targetDir: stagingFolder },
 			);
@@ -1117,7 +1138,7 @@ export class PromotionsService {
 		// every selection, so the user moves it back first.
 		const requestedWorkflowIds = new Set(requested.workflowIds);
 		const check = blockingCheck(
-			this.applyPreviewService.check(plan, inventory, selection, {
+			await this.applyPreviewService.check(plan, inventory, selection, {
 				...moves,
 				workflows: moves.workflows.filter(({ id }) => requestedWorkflowIds.has(id)),
 			}),
@@ -1205,7 +1226,7 @@ export class PromotionsService {
 			'enforce',
 		);
 		const check = blockingCheck(
-			this.applyPreviewService.check(plan, inventory, undefined, moves),
+			await this.applyPreviewService.check(plan, inventory, undefined, moves),
 			await this.applyPreviewService.projectDeletions(inventory),
 		);
 		if (this.isBlocked(check, confirmDestructiveChanges, identity)) {
@@ -1356,10 +1377,12 @@ export class PromotionsService {
 		const blockingConflicts = confirmDestructiveChanges
 			? check.conflicts.filter(({ code }) => !isConfirmableConflict(code))
 			: check.conflicts;
+		// A dependency outside the access of the user is only in `missingDependencies`.
 		const blocked =
 			check.missingBindings.length > 0 ||
 			check.accessRequirements.length > 0 ||
-			blockingConflicts.length > 0;
+			blockingConflicts.length > 0 ||
+			check.missingDependencies.some(({ blocking }) => blocking);
 		if (blocked) {
 			this.logger.info('Apply blocked', {
 				status: 'blocked',
@@ -1369,6 +1392,7 @@ export class PromotionsService {
 					accessRequirements: check.accessRequirements.length,
 					conflicts: check.conflicts.length,
 					warnings: check.warnings.length,
+					missingDependencies: check.missingDependencies.length,
 				},
 			});
 		}
