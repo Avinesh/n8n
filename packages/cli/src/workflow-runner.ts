@@ -37,6 +37,7 @@ import {
 	isExecutionOutputRedacted,
 	isTerminalExecutionStatus,
 	ManualExecutionCancelledError,
+	ObservableObject,
 	redactErrorReport,
 	TimeoutExecutionCancelledError,
 	Workflow,
@@ -113,13 +114,8 @@ function flushResponse(res: { flush?: () => void }) {
  * process. Test runs and evals ask this too (`instrumentedRunGap`): their hooks only apply in
  * this process, so keep this the one place the queue decision is made.
  */
-export function runsOnQueueWorker(
-	executionsConfig: Pick<ExecutionsConfig, 'mode'>,
-	executionMode: WorkflowExecuteMode,
-): boolean {
-	if (executionsConfig.mode !== 'queue') return false;
-	// @TODO: Reduce to `true` once offloading manual executions is stable
-	return process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS === 'true' || executionMode !== 'manual';
+export function runsOnQueueWorker(executionsConfig: Pick<ExecutionsConfig, 'mode'>): boolean {
+	return executionsConfig.mode === 'queue';
 }
 
 @Service()
@@ -571,12 +567,12 @@ export class WorkflowRunner {
 		// queue/local decision because a worker cannot write to it.
 		const heartbeat = this.setupV1StreamingHeartbeat(data);
 
-		const shouldEnqueue = runsOnQueueWorker(this.executionsConfig, data.executionMode);
-
-		const shouldReloadStaticData = Boolean(existingExecution && loadStaticData);
+		// add() can wait for a concurrency slot, and the execution before this one
+		// can save static data during that wait. Read it again, also for new executions.
+		const shouldReloadStaticData = loadStaticData === true;
 
 		try {
-			if (shouldEnqueue) {
+			if (runsOnQueueWorker(this.executionsConfig)) {
 				await this.enqueueExecution(
 					executionId,
 					workflowId,
@@ -684,6 +680,16 @@ export class WorkflowRunner {
 		if (loadStaticData === true && workflowId) {
 			data.workflowData.staticData =
 				await this.workflowStaticDataService.getStaticDataById(workflowId);
+
+			// The prebuilt workflow holds the static data read before the concurrency
+			// wait. Replace it without marking it as changed, so an unchanged run saves nothing.
+			if (executionWorkflow) {
+				executionWorkflow.staticData = ObservableObject.create(
+					data.workflowData.staticData ?? {},
+					undefined,
+					{ ignoreEmptyOnFirstChild: true },
+				);
+			}
 		}
 
 		// Soft timeout to stop workflow execution after current running node
