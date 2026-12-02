@@ -19,6 +19,7 @@ import {
 	mergeIntoStored,
 	plannedCredentialUpdates,
 } from './credential-conflict-policy';
+import { keepExpressionValues } from './credential-export-policy';
 import { CredentialMatcherFactory } from './credential-matcher-factory';
 import {
 	credentialBlockingFailures,
@@ -98,9 +99,8 @@ export class CredentialImporter {
 
 	/**
 	 * Plans the credentials that a selection names and no workflow requires. One that the project
-	 * owns is updated with the package payload: name, description, expression values and the plain
-	 * values that decide which fields show. A package carries no secret and a merge keeps the stored
-	 * ones. A missing credential is not created: the user creates it from the bindings screen. A
+	 * owns is updated with the name, the description and the expression values of the package. The
+	 * stored secrets and settings stay. A missing credential is not created: the user creates it from the bindings screen. A
 	 * credential of another project is left as it is. A type that differs from the package is not
 	 * applied: the stored values belong to the stored type.
 	 */
@@ -118,8 +118,6 @@ export class CredentialImporter {
 		const requested = request.selectedCredentials ?? [];
 		if (requested.length === 0) return { selected, forbidden };
 
-		// With descriptions off, the description decides nothing: no difference, no write.
-		const descriptionsEnabled = await this.credentialDescriptions.isEnabled();
 		const destinations = new Map(
 			(
 				await Promise.all(
@@ -141,9 +139,7 @@ export class CredentialImporter {
 
 		for (const requestedCredential of requested) {
 			const { id, name } = requestedCredential;
-			const packageCredential = descriptionsEnabled
-				? requestedCredential
-				: { ...requestedCredential, description: undefined };
+			const packageCredential = requestedCredential;
 			const destination = destinations.get(id);
 			if (!destination) {
 				selected.missing.push(id);
@@ -165,13 +161,19 @@ export class CredentialImporter {
 				}
 				continue;
 			}
+			// A plain write replaces the expressions only. The stored settings stay: the package settings
+			// are written only with the `overwrite` decision (LIGO-1591).
+			const expressions =
+				packageCredential.data === undefined
+					? undefined
+					: keepExpressionValues(packageCredential.data);
 			const differs = credentialDiffers(
 				{
 					name: destination.name,
 					description: destination.description,
 					data: await this.readStoredData(destination),
 				},
-				packageCredential,
+				{ ...packageCredential, data: expressions },
 			);
 			if (!differs) {
 				selected.unchanged.push({ id, name });
@@ -185,7 +187,7 @@ export class CredentialImporter {
 				ownerProjectId: context.projectId,
 				name,
 				usedBy: [],
-				...(packageCredential.data !== undefined ? { data: packageCredential.data } : {}),
+				...(expressions !== undefined ? { data: expressions } : {}),
 				...(packageCredential.description !== undefined
 					? { description: packageCredential.description }
 					: {}),

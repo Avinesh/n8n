@@ -1158,7 +1158,6 @@ describe('CredentialImporter', () => {
 
 		beforeEach(() => {
 			credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set(['cred-sel']));
-			credentialDescriptions.isEnabled.mockResolvedValue(true);
 			credentialsService.decryptOrFail.mockResolvedValue({ apiKey: 'stored-secret' });
 		});
 
@@ -1214,6 +1213,37 @@ describe('CredentialImporter', () => {
 				{ sourceId: 'cred-sel', targetId: 'cred-sel', targetName: 'Stripe', ...changed },
 			]);
 			expect(forbidden).toEqual([]);
+		});
+
+		it('keeps the stored settings and plans only the expressions of a plain write', async () => {
+			credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Stripe'));
+			credentialsService.decryptOrFail.mockResolvedValue({
+				apiKey: 'a',
+				allowedHttpRequestDomains: 'all',
+			});
+
+			const { selected } = await importer.plan(
+				context,
+				selectedRequest({
+					data: { apiKey: EXPRESSION, allowedHttpRequestDomains: 'none', retries: 3, useSsl: true },
+				}),
+			);
+
+			expect(selected.updates).toHaveLength(1);
+			expect(selected.updates[0].data).toEqual({ apiKey: EXPRESSION });
+		});
+
+		it('plans no write when only a setting differs', async () => {
+			credentialsFinder.findById.mockResolvedValue(owned(targetProject.id, 'Stripe'));
+			credentialsService.decryptOrFail.mockResolvedValue({ useSsl: false });
+
+			const { selected } = await importer.plan(
+				context,
+				selectedRequest({ data: { useSsl: true } }),
+			);
+
+			expect(selected.updates).toEqual([]);
+			expect(selected.unchanged).toEqual([{ id: 'cred-sel', name: 'Stripe' }]);
 		});
 
 		it('sees a secret that the package does not carry as no change', async () => {
