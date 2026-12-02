@@ -425,6 +425,38 @@ describe('CredentialExporter', () => {
 			expect(writer.files[0].content).not.toContain('X-Api-Key');
 		});
 
+		it('keeps the older file shape under expression-values-only', async () => {
+			const { exporter, finder, credentialTypes } = makeExporter();
+			credentialTypes.recognizes.mockReturnValue(true);
+			credentialTypes.getByName.mockReturnValue({
+				...postgresLikeCredentialType,
+				properties: [
+					...postgresLikeCredentialType.properties,
+					{ displayName: 'Port', name: 'port', type: 'number' as const, default: 5432 },
+				],
+			});
+			finder.findCredentialForUser.mockResolvedValue(
+				makeCredential({
+					type: 'postgres',
+					data: await encryptedData({ host: '={{ $secrets.db.host }}', port: 5433, ssl: true }),
+				}),
+			);
+			const writer = new CapturingWriter();
+
+			await exporter.export({
+				user,
+				requirements: [makeRequirement({ credentialType: 'postgres' })],
+				writer,
+				credentialExportPolicy: 'expression-values-only',
+			});
+
+			const parsed = jsonParse<Record<string, unknown>>(writer.files[0].content);
+			expect(parsed.data).toEqual(expect.objectContaining({ host: '={{ $secrets.db.host }}' }));
+			expect(parsed.data).not.toHaveProperty('port');
+			expect(parsed).not.toHaveProperty('omittedFields');
+			expect(parsed.dataIsComplete).toBe(false);
+		});
+
 		it('writes no data and never decrypts under no-values', async () => {
 			const { exporter, finder } = makeExporter();
 			finder.findCredentialForUser.mockResolvedValue(makeCredential({ data: 'not-ciphertext' }));

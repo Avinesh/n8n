@@ -43,7 +43,7 @@ const DEFAULT_SERVICE_OPTIONS = {
 	includeTags: true,
 	dependencyPolicy: 'fail',
 	versionPolicy: 'latest',
-	credentialExportPolicy: 'expressions-and-settings',
+	credentialExportPolicy: 'expression-values-only',
 	includeArchived: false,
 };
 

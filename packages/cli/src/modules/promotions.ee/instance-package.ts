@@ -3,6 +3,7 @@ import type { User } from '@n8n/db';
 import { HashingPackageWriter } from '@/modules/n8n-packages/io/hashing-package-writer';
 import type { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
 import {
+	CredentialExportPolicy,
 	ExportDependencyPolicy,
 	ExportVersionPolicy,
 	type ExportPackageRequest,
@@ -40,6 +41,7 @@ export function instancePromotionExportRequest({
 		// sub-workflow blocks the whole promotion; intended for now, see LIGO-1089
 		dependencyPolicy: ExportDependencyPolicy.Fail,
 		versionPolicy: ExportVersionPolicy.Latest,
+		credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
 	};
 }
 
@@ -68,6 +70,7 @@ export async function exportInstancePackage(
 			includeTags: true,
 			includeVariableValues: true,
 			versionPolicy: ExportVersionPolicy.Latest,
+			credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
 			dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
 		},
 		{

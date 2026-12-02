@@ -170,25 +170,28 @@ describe('ExportPackageRequestDto', () => {
 	});
 
 	describe('credentialExportPolicy', () => {
-		it.each(['expressions-and-settings', 'no-values'])('accepts %s', (credentialExportPolicy) => {
-			const result = ExportPackageRequestDto.safeParse({
-				workflowIds: ['wf-1'],
-				credentialExportPolicy,
-			});
+		it.each(['expression-values-only', 'expressions-and-settings', 'no-values'])(
+			'accepts %s',
+			(credentialExportPolicy) => {
+				const result = ExportPackageRequestDto.safeParse({
+					workflowIds: ['wf-1'],
+					credentialExportPolicy,
+				});
 
-			expect(result.success).toBe(true);
-		});
+				expect(result.success).toBe(true);
+			},
+		);
 
-		it('defaults to expressions-and-settings', () => {
+		it('defaults to expression-values-only', () => {
 			const result = ExportPackageRequestDto.safeParse({ workflowIds: ['wf-1'] });
 
 			expect(result.success).toBe(true);
 			if (result.success) {
-				expect(result.data.credentialExportPolicy).toBe('expressions-and-settings');
+				expect(result.data.credentialExportPolicy).toBe('expression-values-only');
 			}
 		});
 
-		it.each(['all-values', 'expression-values-only'])('rejects %s', (credentialExportPolicy) => {
+		it.each(['all-values'])('rejects %s', (credentialExportPolicy) => {
 			const result = ExportPackageRequestDto.safeParse({
 				workflowIds: ['wf-1'],
 				credentialExportPolicy,

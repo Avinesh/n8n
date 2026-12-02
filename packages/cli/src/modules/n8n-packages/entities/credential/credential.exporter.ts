@@ -3,12 +3,17 @@ import type { CredentialsEntity, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ForbiddenError, UnexpectedError } from '@n8n/errors';
 import { Credentials } from 'n8n-core';
+import isEqual from 'lodash/isEqual';
 import type { ICredentialDataDecryptedObject, INodeProperties } from 'n8n-workflow';
 
 import { CredentialsFinderService } from '@n8n/backend-services';
 
 import { CredentialTypes } from '@/credential-types';
 
+import {
+	findDisplayControllers,
+	isConfirmedControllerValue,
+} from './credential-display-controllers';
 import { selectCredentialDataForExport } from './credential-export-policy';
 import {
 	findOmittedFields,
@@ -20,7 +25,7 @@ import { CredentialSerializer } from './credential.serializer';
 import type { CredentialRequirement } from './credential.types';
 import { projectScopedDirectory, writeManifestEntry } from '../../io/manifest-entry';
 import type { PackageWriter } from '../../io/package-writer';
-import type { CredentialExportPolicy } from '../../n8n-packages.types';
+import { CredentialExportPolicy } from '../../n8n-packages.types';
 import type { ManifestEntry } from '../../spec/manifest.schema';
 import type { PackageCredentialRequirement } from '../../spec/requirements.schema';
 import { addRequirementUsage, type RequirementUsage } from '../requirement-source';
@@ -125,8 +130,20 @@ export class CredentialExporter {
 			},
 		);
 		const properties = resolveCredentialProperties(this.credentialTypes, credential.type);
-		const data = this.withSettings(properties, expressionData, decryptedData);
-		this.assertShareable(credential.id, properties, data);
+		// `expression-values-only` keeps the file shape that older readers accept: no settings and
+		// no `omittedFields`.
+		const legacy = request.credentialExportPolicy === CredentialExportPolicy.ExpressionValuesOnly;
+		const data = legacy
+			? this.withDisplayControllers(properties, expressionData, decryptedData)
+			: this.withSettings(properties, expressionData, decryptedData);
+		if (!legacy) this.assertShareable(credential.id, properties, data);
+		const completeness = legacy
+			? data !== undefined
+				? { dataIsComplete: isEqual(data, decryptedData) }
+				: {}
+			: decryptedData !== undefined
+				? { omittedFields: findOmittedFields(decryptedData, data, properties) }
+				: {};
 		return await writeManifestEntry(
 			request.writer,
 			'credentials',
@@ -136,13 +153,30 @@ export class CredentialExporter {
 				request.projectTargetsById,
 			),
 			{ id: credential.id, name: credential.name },
-			this.credentialSerializer.serialize(credential, {
-				data,
-				...(decryptedData !== undefined
-					? { omittedFields: findOmittedFields(decryptedData, data, properties) }
-					: {}),
-			}),
+			this.credentialSerializer.serialize(credential, { data, ...completeness }),
 		);
+	}
+
+	/**
+	 * An imported expression in a hidden field is lost when the destination shows another field set.
+	 * Add the plain values that decide which fields show, so the destination shows the same ones.
+	 * A secret never qualifies, and an unknown credential type adds nothing.
+	 */
+	private withDisplayControllers(
+		properties: INodeProperties[] | undefined,
+		expressionData: SerializedCredentialData | undefined,
+		decryptedData: ICredentialDataDecryptedObject | undefined,
+	): SerializedCredentialData | undefined {
+		if (expressionData === undefined || decryptedData === undefined) return expressionData;
+		if (properties === undefined) return expressionData;
+
+		const exported: SerializedCredentialData = { ...expressionData };
+		for (const name of findDisplayControllers(properties, Object.keys(expressionData))) {
+			const value = decryptedData[name];
+			if (name in exported || !isConfirmedControllerValue(properties, name, value)) continue;
+			exported[name] = value;
+		}
+		return exported;
 	}
 
 	/**

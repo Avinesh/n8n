@@ -39,10 +39,13 @@ export class CredentialSerializer {
 		{
 			data,
 			omittedFields,
+			dataIsComplete,
 		}: {
 			data?: SerializedCredentialData;
 			/** Names of the fields that stay on the source. The data is complete when it is empty. */
 			omittedFields?: string[];
+			/** Only for `expression-values-only`, which writes no `omittedFields`. */
+			dataIsComplete?: boolean;
 		} = {},
 	): SerializedCredential {
 		return serializedCredentialSchema.parse(
@@ -56,7 +59,9 @@ export class CredentialSerializer {
 				...(omittedFields?.length ? { omittedFields } : {}),
 				...(data !== undefined && omittedFields !== undefined
 					? { dataIsComplete: omittedFields.length === 0 }
-					: {}),
+					: dataIsComplete !== undefined
+						? { dataIsComplete }
+						: {}),
 			}),
 		);
 	}

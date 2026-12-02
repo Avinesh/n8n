@@ -109,9 +109,9 @@ export default class PackageExport extends BaseCommand {
 		})(),
 		// No default: the key is only sent when set, so older servers that reject unknown fields keep working.
 		credentialExportPolicy: Flags.option({
-			options: ['expressions-and-settings', 'no-values'] as const,
+			options: ['expression-values-only', 'expressions-and-settings', 'no-values'] as const,
 			description:
-				'Which credential data is bundled into the package: expressions and settings such as toggles, dropdowns and numbers, or no values (default on the instance: expressions-and-settings)',
+				'Which credential data is bundled into the package: expressions only, expressions and settings such as toggles, dropdowns and numbers, or no values (default on the instance: expression-values-only)',
 			aliases: ['credential-export-policy'],
 		})(),
 		includeArchived: Flags.option({
