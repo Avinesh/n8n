@@ -451,8 +451,7 @@ describe('CredentialExporter', () => {
 			});
 
 			const parsed = jsonParse<Record<string, unknown>>(writer.files[0].content);
-			expect(parsed.data).toEqual(expect.objectContaining({ host: '={{ $secrets.db.host }}' }));
-			expect(parsed.data).not.toHaveProperty('port');
+			expect(parsed.data).toEqual({ host: '={{ $secrets.db.host }}' });
 			expect(parsed).not.toHaveProperty('omittedFields');
 			expect(parsed.dataIsComplete).toBe(false);
 		});

@@ -85,7 +85,12 @@ export function isSettingValue(
 		case 'boolean':
 			return typeof value === 'boolean';
 		case 'number':
-			return typeof value === 'number' && Number.isFinite(value);
+			return (
+				typeof value === 'number' &&
+				Number.isFinite(value) &&
+				(property.typeOptions?.minValue === undefined || value >= property.typeOptions.minValue) &&
+				(property.typeOptions?.maxValue === undefined || value <= property.typeOptions.maxValue)
+			);
 		case 'options':
 			return optionValues(property).includes(value);
 		case 'multiOptions':

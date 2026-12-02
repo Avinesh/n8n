@@ -48,6 +48,7 @@ import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import { manifestEntrySchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import {
+	CredentialExportPolicy,
 	ExportDependencyPolicy,
 	ExportVersionPolicy,
 	type ImportResult,
@@ -544,6 +545,7 @@ export class PromotionsService {
 					// block a promote whose sub-workflow the branch already holds.
 					dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
 					versionPolicy: ExportVersionPolicy.Latest,
+					credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
 				},
 				{ targetDir: stagingFolder },
 			);

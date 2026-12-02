@@ -70,7 +70,11 @@ describe('workflow package export — with credentials', () => {
 			credential,
 		});
 
-		const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
+		const { stream } = await service.exportPackage({
+			user: owner,
+			workflowIds: [workflow.id],
+			credentialExportPolicy: 'expressions-and-settings',
+		});
 		const { manifest, entries } = await readExport(stream);
 
 		expect(manifest.credentials).toEqual([
@@ -187,7 +191,7 @@ describe('workflow package export — with credentials', () => {
 		expect(inlineWf.nodes[0].credentials.httpHeaderAuth).toEqual({ id: credential.id });
 	});
 
-	it('bundles expression values from credential data under the default policy', async () => {
+	it('bundles expression values from credential data under expressions-and-settings', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Project A', owner);
 		const credential = await saveCredential(
@@ -204,7 +208,11 @@ describe('workflow package export — with credentials', () => {
 			credential,
 		});
 
-		const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
+		const { stream } = await service.exportPackage({
+			user: owner,
+			workflowIds: [workflow.id],
+			credentialExportPolicy: 'expressions-and-settings',
+		});
 		const { manifest, entries } = await readExport(stream);
 
 		const credentialFile = entries.find(
