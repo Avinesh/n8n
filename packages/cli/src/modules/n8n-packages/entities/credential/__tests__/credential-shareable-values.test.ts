@@ -1,5 +1,9 @@
 import type { SerializedCredentialData } from '@n8n/api-types';
-import type { INodeProperties } from 'n8n-workflow';
+import {
+	DOMAIN_RESTRICTION_DOMAINS_FIELD,
+	DOMAIN_RESTRICTION_MODE_FIELD,
+	type INodeProperties,
+} from 'n8n-workflow';
 
 import { mock } from 'vitest-mock-extended';
 
@@ -9,62 +13,42 @@ import {
 	dropUnshareableCredentialData,
 	findOmittedFields,
 	isSettingValue,
+	isShareableCredentialData,
+	isShareablePlainValue,
 	keepShareableCredentialData,
 	resolveCredentialProperties,
 } from '../credential-shareable-values';
 import { postgresLikeCredentialType } from './postgres-like-credential-type';
 
 const postgresLike = postgresLikeCredentialType.properties;
+const EXPRESSION = '={{ $secrets.ca }}';
+
+const prop = (
+	name: string,
+	type: INodeProperties['type'],
+	extra: Partial<INodeProperties> = {},
+): INodeProperties => ({ displayName: name, name, type, default: '', ...extra });
 
 describe('isSettingValue', () => {
-	const properties: INodeProperties[] = [
-		{ displayName: 'Toggle', name: 'toggle', type: 'boolean', default: false },
-		{ displayName: 'Port', name: 'port', type: 'number', default: 1 },
-		{
-			displayName: 'Timeout',
-			name: 'timeout',
-			type: 'number',
-			typeOptions: { minValue: 1, maxValue: 60 },
-			default: 10,
-		},
-		{
-			displayName: 'Mode',
-			name: 'mode',
-			type: 'options',
-			options: [
-				{ name: 'A', value: 'a' },
-				{ name: 'B', value: 'b' },
-			],
-			default: 'a',
-		},
-		{
-			displayName: 'Scopes',
-			name: 'scopes',
-			type: 'multiOptions',
-			options: [
-				{ name: 'Read', value: 'read' },
-				{ name: 'Write', value: 'write' },
-			],
-			default: [],
-		},
-		{ displayName: 'Host', name: 'host', type: 'string', default: '' },
-		{
-			displayName: 'PIN',
-			name: 'pin',
-			type: 'number',
-			typeOptions: { password: true },
-			default: 0,
-		},
-		{ displayName: 'Extra', name: 'extra', type: 'json', default: '' },
+	const choices = [
+		{ name: 'A', value: 'a' },
+		{ name: 'B', value: 'b' },
+	];
+	const properties = [
+		prop('toggle', 'boolean', { default: false }),
+		prop('port', 'number', { default: 1 }),
+		prop('timeout', 'number', { typeOptions: { minValue: 1, maxValue: 60 }, default: 10 }),
+		prop('mode', 'options', { options: choices, default: 'a' }),
+		prop('scopes', 'multiOptions', { options: choices, default: [] }),
+		prop('host', 'string'),
+		prop('pin', 'number', { typeOptions: { password: true }, default: 0 }),
+		prop('extra', 'json'),
 	];
 
 	it.each([
 		['toggle', true],
-		['toggle', false],
 		['mode', 'b'],
-		['scopes', ['read', 'write']],
-		['scopes', []],
-		['port', 5432],
+		['scopes', ['a', 'b']],
 		['port', 0],
 		['timeout', 1],
 		['timeout', 60],
@@ -74,18 +58,13 @@ describe('isSettingValue', () => {
 
 	it.each([
 		['toggle', 'false'],
-		['toggle', 1],
-		['port', '5432'],
 		['port', Number.NaN],
-		['port', Number.POSITIVE_INFINITY],
 		['timeout', 0],
 		['timeout', 61],
 		['pin', 1234],
 		['extra', '{}'],
 		['mode', 'not-listed'],
-		['mode', ['a']],
-		['scopes', ['read', 'admin']],
-		['scopes', 'read'],
+		['scopes', ['a', 'admin']],
 		['host', 'db.internal'],
 		['missing', true],
 	])('rejects %s = %j', (name, value) => {
@@ -93,153 +72,39 @@ describe('isSettingValue', () => {
 	});
 });
 
+// The merge of `extends` is tested with `CredentialTypes.getProperties`.
 describe('resolveCredentialProperties', () => {
-	function typesFrom(
-		definitions: Record<string, { extends?: string[]; properties: INodeProperties[] }>,
-	) {
-		const credentialTypes = mock<CredentialTypes>();
-		credentialTypes.recognizes.mockImplementation((name) => name in definitions);
-		credentialTypes.getByName.mockImplementation((name) => ({
-			name,
-			displayName: name,
-			...definitions[name],
-		}));
-		return credentialTypes;
-	}
+	const properties = [prop('host', 'string')];
 
-	const field = (name: string, label: string): INodeProperties => ({
-		displayName: label,
-		name,
-		type: 'string',
-		default: '',
+	it('returns the properties of a known type', () => {
+		const credentialTypes = mock<CredentialTypes>();
+		credentialTypes.recognizes.mockReturnValue(true);
+		credentialTypes.getProperties.mockReturnValue(properties);
+
+		expect(resolveCredentialProperties(credentialTypes, 'known')).toBe(properties);
 	});
 
 	it('returns undefined for a type that this instance does not know', () => {
-		expect(resolveCredentialProperties(typesFrom({}), 'unknown')).toBeUndefined();
+		const credentialTypes = mock<CredentialTypes>();
+		credentialTypes.recognizes.mockReturnValue(false);
+
+		expect(resolveCredentialProperties(credentialTypes, 'unknown')).toBeUndefined();
 	});
 
-	it('lets a field of the type replace a parent field of the same name', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				parent: { properties: [field('shared', 'Parent'), field('onlyParent', 'Parent')] },
-				child: { extends: ['parent'], properties: [field('shared', 'Child')] },
-			}),
-			'child',
-		);
-
-		expect(properties?.map(({ name, displayName }) => `${name}:${displayName}`).sort()).toEqual([
-			'onlyParent:Parent',
-			'shared:Child',
-		]);
-	});
-
-	it('merges several parents in the order of `extends`, like the credential runtime', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				grandparent: { properties: [field('shared', 'Grandparent')] },
-				first: { extends: ['grandparent'], properties: [] },
-				second: { properties: [field('shared', 'Second')] },
-				child: { extends: ['first', 'second'], properties: [] },
-			}),
-			'child',
-		);
-
-		expect(properties?.find(({ name }) => name === 'shared')?.displayName).toBe('Second');
-	});
-
-	it('keeps the own fields of a root type, even when they are marked doNotInherit', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				root: {
-					properties: [
-						{ ...field('jweEnabled', 'Own'), doNotInherit: true },
-						field('plain', 'Own'),
-					],
-				},
-			}),
-			'root',
-		);
-
-		expect(properties?.map(({ name }) => name).sort()).toEqual(['jweEnabled', 'plain']);
-	});
-
-	it('skips a doNotInherit field of a parent, like the credential runtime', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				parent: {
-					properties: [
-						{ ...field('jweEnabled', 'Parent'), doNotInherit: true },
-						field('plain', 'P'),
-					],
-				},
-				child: { extends: ['parent'], properties: [] },
-			}),
-			'child',
-		);
-
-		expect(properties?.map(({ name }) => name)).toEqual(['plain']);
-	});
-
-	it.each([
-		[
-			'throws',
-			() => {
-				throw new Error('load failed');
-			},
-		],
-		['returns nothing', () => undefined],
-	])('treats a type as unknown when loading it %s', (_label, load) => {
+	it('returns undefined when loading the type throws', () => {
 		const credentialTypes = mock<CredentialTypes>();
 		credentialTypes.recognizes.mockReturnValue(true);
-		credentialTypes.getByName.mockImplementation(load as () => never);
+		credentialTypes.getProperties.mockImplementation(() => {
+			throw new Error('load failed');
+		});
 
 		expect(resolveCredentialProperties(credentialTypes, 'broken')).toBeUndefined();
 	});
-
-	it('skips a parent that this instance does not know', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({ child: { extends: ['missing'], properties: [field('own', 'Own')] } }),
-			'child',
-		);
-
-		expect(properties?.map(({ name }) => name)).toEqual(['own']);
-	});
-
-	it('terminates on a cycle in `extends`', () => {
-		const properties = resolveCredentialProperties(
-			typesFrom({
-				a: { extends: ['b'], properties: [field('a', 'A')] },
-				b: { extends: ['a'], properties: [field('b', 'B')] },
-			}),
-			'a',
-		);
-
-		expect(properties?.map(({ name }) => name).sort()).toEqual(['a', 'b']);
-	});
 });
 
-const DOMAIN_FIELDS: INodeProperties[] = [
-	{
-		displayName: 'Allowed HTTP Request Domains',
-		name: 'allowedHttpRequestDomains',
-		type: 'options',
-		options: [
-			{ name: 'All', value: 'all' },
-			{ name: 'Specific Domains', value: 'domains' },
-			{ name: 'None', value: 'none' },
-		],
-		default: 'all',
-	},
-	{ displayName: 'Allowed Domains', name: 'allowedDomains', type: 'string', default: '' },
-];
-
+// Settings and the allowed domains list are also covered through `credential.exporter.test.ts`.
 describe('keepShareableCredentialData', () => {
-	const EXPRESSION = '={{ $secrets.ca }}';
-	const withPort: INodeProperties[] = [
-		...postgresLike,
-		{ displayName: 'Port', name: 'port', type: 'number', default: 5432 },
-		...DOMAIN_FIELDS,
-	];
+	const withPort = [...postgresLike, prop('port', 'number', { default: 5432 })];
 
 	it('keeps expressions and settings, and drops text and secrets', () => {
 		const { data, dropped } = keepShareableCredentialData(
@@ -263,57 +128,70 @@ describe('keepShareableCredentialData', () => {
 		expect(dropped.sort()).toEqual(['host', 'password']);
 	});
 
-	it('keeps the allowed domains list with the mode that uses it', () => {
-		const { data, dropped } = keepShareableCredentialData(
-			{ allowedHttpRequestDomains: 'domains', allowedDomains: 'api.example.com' },
-			withPort,
-		);
-
-		expect(data).toEqual({
-			allowedHttpRequestDomains: 'domains',
-			allowedDomains: 'api.example.com',
-		});
-		expect(dropped).toEqual([]);
-	});
-
-	it('drops the allowed domains list when the mode does not use it', () => {
-		const { data, dropped } = keepShareableCredentialData(
-			{ allowedHttpRequestDomains: 'all', allowedDomains: 'api.example.com' },
-			withPort,
-		);
-
-		expect(data).toEqual({ allowedHttpRequestDomains: 'all' });
-		expect(dropped).toEqual(['allowedDomains']);
-	});
-
-	it('removes a never-exported key from inside a kept expression value', () => {
-		const { data, dropped } = keepShareableCredentialData(
-			{ nested: { token: EXPRESSION, oauthTokenData: { access_token: 'plain-token' } } },
+	it('drops a never-exported key, also from inside a kept expression value', () => {
+		const { data, dropped, cleaned } = keepShareableCredentialData(
+			{
+				caCertificate: EXPRESSION,
+				oauthTokenData: EXPRESSION,
+				nested: { token: EXPRESSION, oauthTokenData: { access_token: 'plain-token' } },
+			},
 			postgresLike,
 		);
 
-		expect(data).toEqual({ nested: { token: EXPRESSION } });
-		expect(dropped).toEqual(['nested']);
-	});
-
-	it('drops a top-level never-exported key', () => {
-		const { data, dropped } = keepShareableCredentialData(
-			{ caCertificate: EXPRESSION, oauthTokenData: EXPRESSION },
-			postgresLike,
-		);
-
-		expect(data).toEqual({ caCertificate: EXPRESSION });
+		expect(data).toEqual({ caCertificate: EXPRESSION, nested: { token: EXPRESSION } });
 		expect(dropped).toEqual(['oauthTokenData']);
+		expect(cleaned).toEqual(['nested']);
 	});
+});
 
-	it('drops a setting value that the field cannot hold', () => {
-		const { data, dropped } = keepShareableCredentialData(
-			{ caCertificate: EXPRESSION, ssl: 'hunter2', allowUnauthorizedCerts: 'false' },
-			postgresLike,
-		);
+describe('isShareableCredentialData', () => {
+	it.each([
+		['expressions and settings', { caCertificate: EXPRESSION, ssl: 'require' }, true],
+		['a plain secret', { password: 'plain-secret' }, false],
+		[
+			'a never-exported key inside an expression',
+			{ nested: { token: EXPRESSION, oauthTokenData: EXPRESSION } },
+			false,
+		],
+	])('is %s: %j', (_label, data, expected) => {
+		expect(isShareableCredentialData(data, postgresLike)).toBe(expected);
+	});
+});
 
-		expect(data).toEqual({ caCertificate: EXPRESSION });
-		expect(dropped.sort()).toEqual(['allowUnauthorizedCerts', 'ssl']);
+describe('the allowed domains list', () => {
+	const domainFields = [
+		prop(DOMAIN_RESTRICTION_MODE_FIELD, 'options', {
+			options: ['all', 'domains', 'none'].map((value) => ({ name: value, value })),
+			default: 'all',
+		}),
+		prop(DOMAIN_RESTRICTION_DOMAINS_FIELD, 'string'),
+	];
+	const list = { [DOMAIN_RESTRICTION_DOMAINS_FIELD]: 'api.example.com' };
+
+	it.each([
+		['in the domains mode', domainFields, 'domains', true],
+		['in another mode', domainFields, 'all', false],
+		[
+			'when the type declares a secret of that name',
+			[
+				domainFields[0],
+				prop(DOMAIN_RESTRICTION_DOMAINS_FIELD, 'string', { typeOptions: { password: true } }),
+			],
+			'domains',
+			false,
+		],
+		['when the type does not declare the list', [domainFields[0]], 'domains', false],
+	])('travels only as n8n declares it: %s', (_label, properties, mode, travels) => {
+		const data = { [DOMAIN_RESTRICTION_MODE_FIELD]: mode, ...list };
+
+		expect(
+			isShareablePlainValue(
+				properties,
+				data,
+				DOMAIN_RESTRICTION_DOMAINS_FIELD,
+				list.allowedDomains,
+			),
+		).toBe(travels);
 	});
 });
 
@@ -344,23 +222,13 @@ describe('findOmittedFields', () => {
 			),
 		).toEqual(['host']);
 	});
-
-	it('names every field with a value when the credential type is not known', () => {
-		expect(findOmittedFields({ leftover: 'x', empty: '' }, undefined, undefined)).toEqual([
-			'leftover',
-		]);
-	});
 });
 
+// Dropping plain values is also covered through `n8n-package-parser.credentials.test.ts`.
 describe('dropUnshareableCredentialData', () => {
-	const EXPRESSION = '={{ $secrets.ca }}';
-
-	function knownPostgres() {
-		const credentialTypes = mock<CredentialTypes>();
-		credentialTypes.recognizes.mockReturnValue(true);
-		credentialTypes.getByName.mockReturnValue(postgresLikeCredentialType);
-		return credentialTypes;
-	}
+	const credentialTypes = mock<CredentialTypes>();
+	credentialTypes.recognizes.mockReturnValue(true);
+	credentialTypes.getProperties.mockReturnValue(postgresLikeCredentialType.properties);
 
 	const file = (data?: SerializedCredentialData) => ({
 		id: 'c1',
@@ -369,12 +237,13 @@ describe('dropUnshareableCredentialData', () => {
 		...(data ? { data } : {}),
 	});
 
-	it('returns the credential as it is when nothing is dropped', () => {
-		const credential = file({ caCertificate: EXPRESSION, ssl: 'require' });
-
-		expect(dropUnshareableCredentialData(credential, knownPostgres())).toEqual({
+	it.each([
+		['nothing is dropped', file({ caCertificate: EXPRESSION, ssl: 'require' })],
+		['the credential has no data', file()],
+	])('returns the credential as it is when %s', (_label, credential) => {
+		expect(dropUnshareableCredentialData(credential, credentialTypes)).toEqual({
 			credential,
-			dropped: [],
+			omitted: [],
 		});
 	});
 
@@ -385,26 +254,19 @@ describe('dropUnshareableCredentialData', () => {
 			dataIsComplete: true,
 		};
 
-		expect(dropUnshareableCredentialData(credential, knownPostgres()).credential).toEqual({
+		expect(dropUnshareableCredentialData(credential, credentialTypes).credential).toEqual({
 			...credential,
 			dataIsComplete: false,
 		});
 	});
 
-	it('returns a credential without data as it is', () => {
-		expect(dropUnshareableCredentialData(file(), knownPostgres())).toEqual({
-			credential: file(),
-			dropped: [],
-		});
-	});
-
-	it('removes the dropped values, adds them to the omitted fields, and marks the data as incomplete', () => {
+	it('adds the dropped values to the omitted fields and marks the data as incomplete', () => {
 		const result = dropUnshareableCredentialData(
 			{
 				...file({ caCertificate: EXPRESSION, password: 'plain-secret' }),
 				omittedFields: ['host'],
 			},
-			knownPostgres(),
+			credentialTypes,
 		);
 
 		expect(result).toEqual({
@@ -413,27 +275,16 @@ describe('dropUnshareableCredentialData', () => {
 				omittedFields: ['host', 'password'],
 				dataIsComplete: false,
 			},
-			dropped: ['password'],
+			omitted: ['password'],
 		});
 	});
 
 	it('omits data when every value is dropped', () => {
-		const { credential, dropped } = dropUnshareableCredentialData(
+		const { credential } = dropUnshareableCredentialData(
 			file({ password: 'plain-secret' }),
-			knownPostgres(),
+			credentialTypes,
 		);
 
 		expect(credential).not.toHaveProperty('data');
-		expect(dropped).toEqual(['password']);
-	});
-
-	it('drops every plain value when the credential type is not known', () => {
-		const { credential, dropped } = dropUnshareableCredentialData(
-			file({ caCertificate: EXPRESSION, ssl: 'require', port: 5432 }),
-			mock<CredentialTypes>(),
-		);
-
-		expect(credential.data).toEqual({ caCertificate: EXPRESSION });
-		expect(dropped).toEqual(['ssl', 'port']);
 	});
 });

@@ -1,9 +1,9 @@
 import type { SerializedCredential, SerializedCredentialData } from '@n8n/api-types';
 import isEqual from 'lodash/isEqual';
 import {
-	DOMAIN_RESTRICTION_FIELDS,
-	NodeHelpers,
-	type ICredentialType,
+	DOMAIN_RESTRICTION_DOMAINS_FIELD,
+	DOMAIN_RESTRICTION_DOMAINS_MODE,
+	DOMAIN_RESTRICTION_MODE_FIELD,
 	type INodeProperties,
 } from 'n8n-workflow';
 
@@ -21,51 +21,27 @@ import {
  *
  * A value travels when it is an expression, a setting, or the allowed domains list together with
  * its mode. A setting is a plain value of a toggle, dropdown, multi-select or number field that the
- * credential type declares and that has no password flag. A secret cannot hide in such a field.
+ * credential type declares and that has no password flag. The password flag marks the secrets.
+ * A number can still be an identifier of the source environment, such as an account id, and
+ * it travels with the other settings.
  */
 
-// n8n adds the domain restriction fields to credential types itself, so their content is known.
-// The list field declares which modes show it; the list travels with exactly those modes.
-const DOMAIN_MODE = DOMAIN_RESTRICTION_FIELDS.find(({ type }) => type === 'options');
-const DOMAIN_LIST = DOMAIN_RESTRICTION_FIELDS.find(({ type }) => type === 'string');
-const DOMAIN_LIST_MODES: unknown[] =
-	(DOMAIN_MODE && DOMAIN_LIST?.displayOptions?.show?.[DOMAIN_MODE.name]) || [];
-
 /**
- * The fields of a credential type, with the fields of its parent types (`extends`).
- * Merges like the credential runtime: a field of the type replaces a parent field of the same name.
- * Returns `undefined` when this instance does not know the type.
+ * The fields of a credential type, with the fields of its parent types (`extends`), as the
+ * credential runtime reads them. Returns `undefined` when this instance does not know the type or
+ * cannot load it, or one of its parent types: a broken community credential cannot abort an import.
  */
 export function resolveCredentialProperties(
 	credentialTypes: CredentialTypes,
 	typeName: string,
-	path: readonly string[] = [],
 ): INodeProperties[] | undefined {
 	if (!credentialTypes.recognizes(typeName)) return undefined;
 
-	// A type that fails to load counts as unknown, so a broken community credential cannot abort an import.
-	let type: ICredentialType | undefined;
 	try {
-		type = credentialTypes.getByName(typeName);
+		return credentialTypes.getProperties(typeName);
 	} catch {
 		return undefined;
 	}
-	if (type === undefined) return undefined;
-
-	// A root type keeps all its own fields, also the ones marked `doNotInherit`. The runtime does the same.
-	if (type.extends === undefined) return type.properties;
-
-	const combined: INodeProperties[] = [];
-	for (const parentName of type.extends ?? []) {
-		if (path.includes(parentName)) continue;
-		const parentProperties = resolveCredentialProperties(credentialTypes, parentName, [
-			...path,
-			typeName,
-		]);
-		if (parentProperties) NodeHelpers.mergeNodeProperties(combined, parentProperties);
-	}
-	NodeHelpers.mergeNodeProperties(combined, type.properties);
-	return combined;
 }
 
 function optionValues(property: INodeProperties): unknown[] {
@@ -100,21 +76,26 @@ export function isSettingValue(
 	}
 }
 
-/** The domain list travels only with the mode that uses it, so a restricted credential stays restricted. */
+/**
+ * The domain list travels only with the mode that uses it, so a restricted credential stays
+ * restricted. The type must declare both fields as n8n does: a type with its own field of the
+ * same name and another meaning gets no special treatment.
+ */
 function isDomainListValue(
 	properties: INodeProperties[],
 	data: Record<string, unknown>,
 	name: string,
 	value: unknown,
 ): value is string {
-	if (!DOMAIN_MODE || !DOMAIN_LIST || name !== DOMAIN_LIST.name || typeof value !== 'string') {
-		return false;
-	}
-	const mode = data[DOMAIN_MODE.name];
+	if (name !== DOMAIN_RESTRICTION_DOMAINS_FIELD || typeof value !== 'string') return false;
+
+	const list = properties.find((property) => property.name === name);
+	if (list?.type !== 'string' || list.typeOptions?.password === true) return false;
+
+	const mode = data[DOMAIN_RESTRICTION_MODE_FIELD];
 	return (
-		properties.some((property) => property.name === DOMAIN_LIST.name) &&
-		DOMAIN_LIST_MODES.includes(mode) &&
-		isSettingValue(properties, DOMAIN_MODE.name, mode)
+		mode === DOMAIN_RESTRICTION_DOMAINS_MODE &&
+		isSettingValue(properties, DOMAIN_RESTRICTION_MODE_FIELD, mode)
 	);
 }
 
@@ -131,23 +112,25 @@ export function isShareablePlainValue(
 }
 
 /**
- * Keeps the values that may travel in a package and drops every other value. Without the
- * credential type (`properties` is `undefined`), only expressions stay.
+ * Keeps the values that may travel in a package. Without the credential type (`properties` is
+ * `undefined`), only expressions stay. Two kinds of loss are reported apart:
+ * - `dropped`: the key does not travel at all.
+ * - `cleaned`: the key travels, but a never-exported key inside its expression value does not.
  */
 export function keepShareableCredentialData(
 	data: SerializedCredentialData,
 	properties: INodeProperties[] | undefined,
-): { data: SerializedCredentialData | undefined; dropped: string[] } {
+): { data: SerializedCredentialData | undefined; dropped: string[]; cleaned: string[] } {
 	const kept: SerializedCredentialData = {};
 	const dropped: string[] = [];
+	const cleaned: string[] = [];
 	for (const [key, value] of Object.entries(data)) {
 		if (NEVER_EXPORTED_KEYS.has(key)) {
 			dropped.push(key);
 		} else if (isExpressionOnly(value)) {
-			// A never-exported key inside an expression value is removed, as the exporter does.
-			const cleaned = omitNeverExportedKeys(value);
-			kept[key] = cleaned;
-			if (!isEqual(cleaned, value)) dropped.push(key);
+			const withoutNeverExported = omitNeverExportedKeys(value);
+			kept[key] = withoutNeverExported;
+			if (!isEqual(withoutNeverExported, value)) cleaned.push(key);
 		} else if (properties !== undefined && isShareablePlainValue(properties, data, key, value)) {
 			kept[key] = value;
 		} else {
@@ -155,7 +138,16 @@ export function keepShareableCredentialData(
 		}
 	}
 
-	return { data: Object.keys(kept).length > 0 ? kept : undefined, dropped };
+	return { data: Object.keys(kept).length > 0 ? kept : undefined, dropped, cleaned };
+}
+
+/** Whether the data travels as it is: nothing is dropped and nothing is cleaned. */
+export function isShareableCredentialData(
+	data: SerializedCredentialData,
+	properties: INodeProperties[] | undefined,
+): boolean {
+	const { dropped, cleaned } = keepShareableCredentialData(data, properties);
+	return dropped.length === 0 && cleaned.length === 0;
 }
 
 function hasValue(value: unknown): boolean {
@@ -189,23 +181,24 @@ export function findOmittedFields(
 }
 
 /**
- * Applies the rule to a credential file that a package reader opens. A dropped field joins
- * `omittedFields` and makes the data incomplete. `dropped` names the fields, never a value.
+ * Applies the rule to a credential file that a package reader opens. A field that loses content
+ * joins `omittedFields` and makes the data incomplete. `omitted` names the fields, never a value.
  */
 export function dropUnshareableCredentialData(
 	credential: SerializedCredential,
 	credentialTypes: CredentialTypes,
-): { credential: SerializedCredential; dropped: string[] } {
-	if (credential.data === undefined) return { credential, dropped: [] };
+): { credential: SerializedCredential; omitted: string[] } {
+	if (credential.data === undefined) return { credential, omitted: [] };
 
 	const properties = resolveCredentialProperties(credentialTypes, credential.type);
-	const { data, dropped } = keepShareableCredentialData(credential.data, properties);
+	const { data, dropped, cleaned } = keepShareableCredentialData(credential.data, properties);
+	const omitted = [...dropped, ...cleaned];
 	const omittedFields =
-		dropped.length > 0
-			? [...new Set([...(credential.omittedFields ?? []), ...dropped])].sort()
+		omitted.length > 0
+			? [...new Set([...(credential.omittedFields ?? []), ...omitted])].sort()
 			: credential.omittedFields;
 	// An older file without the list keeps its own flag.
-	if (omittedFields === undefined) return { credential, dropped };
+	if (omittedFields === undefined) return { credential, omitted };
 
 	const { data: _discarded, ...rest } = credential;
 	return {
@@ -216,6 +209,6 @@ export function dropUnshareableCredentialData(
 			// Completeness follows the list, so the file cannot contradict itself.
 			dataIsComplete: omittedFields.length === 0,
 		},
-		dropped,
+		omitted,
 	};
 }

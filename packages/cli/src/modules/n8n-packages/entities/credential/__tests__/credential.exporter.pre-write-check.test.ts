@@ -35,7 +35,7 @@ it('stops the export when a selected value breaks the rule, and writes no file',
 	);
 	const credentialTypes = mock<CredentialTypes>();
 	credentialTypes.recognizes.mockReturnValue(true);
-	credentialTypes.getByName.mockReturnValue(postgresLikeCredentialType);
+	credentialTypes.getProperties.mockReturnValue(postgresLikeCredentialType.properties);
 	const writer = new CapturingWriter();
 
 	const exportOnce = async () =>

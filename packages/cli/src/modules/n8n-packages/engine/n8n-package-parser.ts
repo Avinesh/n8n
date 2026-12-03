@@ -574,9 +574,9 @@ export class N8nPackageParser {
 		path: string,
 	): SerializedCredential {
 		const result = dropUnshareableCredentialData(credential, this.credentialTypes);
-		if (result.dropped.length > 0) {
+		if (result.omitted.length > 0) {
 			this.logger.warn(
-				`Package credential file at ${path}: dropped values of ${result.dropped.join(', ')}. Only expressions and settings can travel in a package.`,
+				`Package credential file at ${path}: dropped values of ${result.omitted.join(', ')}. Only expressions and settings can travel in a package.`,
 			);
 		}
 		return result.credential;

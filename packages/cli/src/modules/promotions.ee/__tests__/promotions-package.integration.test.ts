@@ -4261,11 +4261,11 @@ describe('Promote a project selection — branch effects', () => {
 			);
 		expect(await row()).toBeUndefined();
 
-		// A secret joins the stored values. The file keeps the expressions and now says it is partial.
+		// A literal secret replaces an expression. The file drops the value and now says it is partial.
 		const repository = Container.get(CredentialsRepository);
 		const stored = await repository.findOneByOrFail({ id: credential.id });
 		Object.assign(stored, {
-			data: { name: '={{ $vars.HEADER }}', value: '={{ $vars.CRM_TOKEN }}', extra: 'secret' },
+			data: { name: '={{ $vars.HEADER }}', value: 'secret' },
 		});
 		await encryptCredentialData(stored);
 		await repository.update({ id: credential.id }, { data: stored.data });

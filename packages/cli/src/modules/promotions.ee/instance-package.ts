@@ -21,6 +21,20 @@ export type InstancePackage = {
 	contents: ReadonlyMap<string, string>;
 };
 
+/**
+ * What every Promote exports, whatever its scope. Promote, its preview and Apply compare the files
+ * that this request writes, so one scope that differs shows every credential as modified.
+ */
+export const PROMOTION_EXPORT_DEFAULTS = {
+	includeAgents: false,
+	includeVariableValues: true,
+	includeTags: true,
+	// Archived workflows travel too, so the target archives them instead of removing them.
+	includeArchived: true,
+	versionPolicy: ExportVersionPolicy.Latest,
+	credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
+} as const satisfies Partial<ExportPackageRequest>;
+
 /** What an instance Promote exports to the branch. */
 export function instancePromotionExportRequest({
 	user,
@@ -40,16 +54,10 @@ export function instancePromotionExportRequest({
 		user,
 		projectIds,
 		projectCredentialIds: credentialIds,
-		includeAgents: false,
-		includeVariableValues: true,
-		includeTags: true,
-		// Archived workflows travel too, so the target archives them instead of removing them.
-		includeArchived: true,
+		...PROMOTION_EXPORT_DEFAULTS,
 		// personal projects are excluded, so a team workflow calling a personal
 		// sub-workflow blocks the whole promotion; intended for now, see LIGO-1089
 		dependencyPolicy: ExportDependencyPolicy.Fail,
-		versionPolicy: ExportVersionPolicy.Latest,
-		credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
 	};
 }
 
@@ -73,12 +81,7 @@ export async function exportInstancePackage(
 			user,
 			projectIds,
 			projectCredentialIds: credentialIds,
-			includeAgents: false,
-			includeArchived: true,
-			includeTags: true,
-			includeVariableValues: true,
-			versionPolicy: ExportVersionPolicy.Latest,
-			credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
+			...PROMOTION_EXPORT_DEFAULTS,
 			dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
 		},
 		{

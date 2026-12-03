@@ -204,6 +204,7 @@ describe('toPreviewCheck', () => {
 			usedBy: [],
 		};
 		const plan = {
+			manifest: {},
 			projectPlan: { items: [] },
 			scopes: [
 				{
@@ -242,7 +243,9 @@ describe('toPreviewCheck', () => {
 			inventory,
 			credentials: [],
 			variables: [],
+			workflows: [],
 			moves: { workflows: [], folders: [] },
+			dependencies: NO_ACCESS,
 		});
 
 		expect(check.missingBindings).toEqual([

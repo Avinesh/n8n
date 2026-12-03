@@ -69,7 +69,7 @@ describe('PackageDirectoryInventoryReader', () => {
 
 	it('drops the credential values that may not travel, as the package parser does', async () => {
 		credentialTypes.recognizes.mockReturnValue(true);
-		credentialTypes.getByName.mockReturnValue(postgresLikeCredentialType);
+		credentialTypes.getProperties.mockReturnValue(postgresLikeCredentialType.properties);
 
 		const inventory = await reader.read(
 			sourceOf({
