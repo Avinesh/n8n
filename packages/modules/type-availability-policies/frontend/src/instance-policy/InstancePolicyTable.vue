@@ -12,14 +12,13 @@ import {
 	N8nPagination,
 	N8nText,
 	type DropdownMenuItemProps,
-	type IconName,
 	type TableHeader,
 	type TableOptions,
-	type TextColor,
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
+import { ACCESS_ICON, ACCESS_LABEL_KEY } from './accessDisplay';
 import type { TypeIcon } from './instancePolicyTable.types';
 import PolicySelectionBar from '../components/PolicySelectionBar.vue';
 import type { InstanceTypeAccessRow } from './useInstanceTypeAccess';
@@ -60,18 +59,6 @@ const emit = defineEmits<{
 const selection = defineModel<string[]>('selection', { default: () => [] });
 
 const i18n = useI18n();
-
-const ACCESS_LABEL_KEY: Record<PolicyAction, BaseTextKey> = {
-	allow: 'typeAvailabilityPolicies.instancePolicy.table.access.allow',
-	deny: 'typeAvailabilityPolicies.instancePolicy.table.access.deny',
-	delegate: 'typeAvailabilityPolicies.instancePolicy.table.access.delegate',
-};
-
-const ACCESS_ICON: Record<PolicyAction, { icon: IconName; color: TextColor }> = {
-	allow: { icon: 'check', color: 'success' },
-	deny: { icon: 'lock', color: 'danger' },
-	delegate: { icon: 'lock-unlocked', color: 'secondary' },
-};
 
 const USAGE_COLUMNS: Array<{ key: keyof TypeUsage; title: BaseTextKey }> = [
 	{ key: 'projects', title: 'typeAvailabilityPolicies.instancePolicy.table.projects' },

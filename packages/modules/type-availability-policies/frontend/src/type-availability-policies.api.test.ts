@@ -12,6 +12,7 @@ import {
 	fetchNodeTypeUsage,
 	fetchProjectPolicies,
 	fetchProjectPolicyByKind,
+	fetchTypeProjectAccess,
 	setInstanceTypeAccess,
 } from './type-availability-policies.api';
 
@@ -143,6 +144,17 @@ describe('instance access requests', () => {
 			'/node-type-policies/instance/access',
 			{ includeUninstalledCommunityTypes: true },
 		);
+	});
+
+	it.each([
+		['node', '/node-type-policies/project-access'],
+		['credential', '/credential-type-policies/project-access'],
+	] as const)('reads the project access of one %s type by name', async (kind, path) => {
+		await fetchTypeProjectAccess(context, kind, 'n8n-nodes-base.notionTrigger');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', path, {
+			name: 'n8n-nodes-base.notionTrigger',
+		});
 	});
 
 	it('reads the credential type usage from the usage route', async () => {

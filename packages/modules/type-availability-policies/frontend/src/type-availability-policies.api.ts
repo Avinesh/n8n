@@ -14,6 +14,7 @@ import type {
 	ProjectPolicySummary,
 	SetInstanceTypeAccessDto,
 	SubWorkflowPolicyCheckResponse,
+	TypeProjectAccessResponse,
 	WorkflowTransferPreview,
 } from '@n8n/api-types';
 import { get, makeRestApiRequest } from '@n8n/rest-api-client';
@@ -80,6 +81,17 @@ export async function fetchInstanceAccess(
 		`${INSTANCE_POLICY_ENDPOINT[kind]}/access`,
 		query,
 	);
+}
+
+/** The access of one type in every team project. Fails with 404 for a type the instance does not know. */
+export async function fetchTypeProjectAccess(
+	context: IRestApiContext,
+	kind: RestrictedTypeKind,
+	name: string,
+): Promise<TypeProjectAccessResponse> {
+	return await makeRestApiRequest(context, 'GET', `/${kind}-type-policies/project-access`, {
+		name,
+	});
 }
 
 export async function fetchProjectPolicies(
