@@ -183,7 +183,9 @@ describe('Data table router error handling', () => {
 				expect(o.pairedItem).toEqual({ item: i });
 				expect(o.error).toBeInstanceOf(NodeOperationError);
 				expect(o.error?.cause).toBe(expressionError);
-				expect(o.error?.message).toBe('invalid value');
+				expect(o.error?.message).toBe(
+					'No rows were inserted because validation failed on input item 1: invalid value',
+				);
 			});
 		});
 
