@@ -70,6 +70,7 @@ export const overrides = {
 	deleteUser: { exclude: 'Not reviewed yet' },
 	deleteUserFromProject: { exclude: 'Not reviewed yet' },
 	deleteVariable: { exclude: 'Not reviewed yet' },
+	deleteWorkflow: { exclude: 'Not reviewed yet' },
 	disconnectPromotionCheckout: { exclude: 'Not reviewed yet' },
 	exportPackage: { exclude: 'Not reviewed yet' },
 	generateAudit: { exclude: 'Not reviewed yet' },
