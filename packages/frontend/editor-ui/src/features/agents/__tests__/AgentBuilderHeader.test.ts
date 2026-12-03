@@ -134,6 +134,15 @@ const baseAgent = {
 } as unknown as AgentResource;
 
 const globalStubs = {
+<<<<<<< HEAD
+=======
+	AgentSetupTasks: {
+		name: 'AgentSetupTasks',
+		template: '<button />',
+		props: ['agentId', 'tasks'],
+		emits: ['action'],
+	},
+>>>>>>> 1159928d (feat: Add Finish Setup checklist telemetry (no-changelog) (#46088))
 	AgentPublishButton: {
 		name: 'AgentPublishButton',
 		template: '<div data-testid="stub-publish" />',
@@ -196,6 +205,28 @@ describe('AgentBuilderHeader', () => {
 		agentsListRef.value = null;
 	});
 
+<<<<<<< HEAD
+=======
+	it('shows setup tasks and forwards their actions in the top bar', async () => {
+		const wrapper = mountHeader();
+		expect(wrapper.findComponent(AgentSetupTasks).exists()).toBe(false);
+		const task: SetupTask<SetupTaskId> = {
+			...setupTaskDefinitions['test-agent'],
+			id: 'test-agent',
+			state: 'todo',
+			visible: true,
+		};
+		await wrapper.setProps({ tasks: [task] });
+		const checklist = wrapper.getComponent(AgentSetupTasks);
+		expect(checklist.props('agentId')).toBe('a1');
+		expect(checklist.props('tasks')).toEqual([task]);
+		checklist.vm.$emit('action', task);
+		expect(wrapper.emitted('setup-task-action')).toEqual([[task]]);
+		await wrapper.setProps({ tasks: [] });
+		expect(wrapper.findComponent(AgentSetupTasks).exists()).toBe(false);
+	});
+
+>>>>>>> 1159928d (feat: Add Finish Setup checklist telemetry (no-changelog) (#46088))
 	it('renders breadcrumbs, publish and action dropdown', () => {
 		const wrapper = mountHeader({ headerActions: [{ id: 'delete', label: 'Delete' }] });
 		expect(wrapper.find('[data-testid="stub-breadcrumbs"]').exists()).toBe(true);

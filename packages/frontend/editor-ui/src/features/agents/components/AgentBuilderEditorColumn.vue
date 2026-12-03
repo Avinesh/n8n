@@ -203,6 +203,7 @@ defineExpose({ onSetupTaskAction });
 						:disabled="childrenDisabled"
 						@update:config="emit('update:config', $event)"
 					/>
+<<<<<<< HEAD
 					<AgentTestButton
 						v-if="!props.hidePreviewButton"
 						:disabled-reason="props.previewDisabledReason"
@@ -214,6 +215,27 @@ defineExpose({ onSetupTaskAction });
 						@open-preview="emit('open-preview', 'primary')"
 						@close-preview="emit('close-preview')"
 					/>
+=======
+					<div :class="$style.identityActions" data-testid="agent-identity-actions">
+						<AgentSetupTasks
+							v-if="tasks && tasks.length > 0"
+							:agent-id="agentId"
+							:tasks="tasks"
+							@action="emit('setup-task-action', $event)"
+						/>
+						<AgentTestButton
+							v-if="!props.hidePreviewButton && !isTriggerRedesignEnabled"
+							:disabled-reason="props.previewDisabledReason"
+							:is-runnable="props.agent?.isRunnable === true"
+							:is-preview-open="props.isPreviewOpen"
+							:validation-issues="props.configValidationIssues ?? []"
+							:variant="showPrimaryColorTestButton ? 'solid' : 'outline'"
+							test-id="agent-header-preview-btn"
+							@open-preview="emit('open-preview', 'primary')"
+							@close-preview="emit('close-preview')"
+						/>
+					</div>
+>>>>>>> 1159928d (feat: Add Finish Setup checklist telemetry (no-changelog) (#46088))
 				</div>
 			</div>
 			<div :class="$style.tabsRow" data-testid="agent-tabs-row">
